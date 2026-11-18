@@ -1,0 +1,9 @@
+/target
+/result
+.direnv
+*.log
+/dist
+/AppDir
+/.appimage-tools
+*.AppImage
+/.appimage-build
