@@ -1,0 +1,337 @@
+use anyhow::{bail, Context, Result};
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+
+use crate::detect::Proton;
+use crate::model::{Game, Rendering};
+use crate::tmp;
+
+pub const INJECTOR_BYTES: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/truckersmp-inject.exe"));
+
+#[derive(Clone, Debug)]
+pub struct LaunchOptions {
+    pub proton: Proton,
+    pub game: Game,
+    pub game_dir: PathBuf,
+    pub mod_dir: PathBuf,
+    pub prefix: PathBuf,
+    pub steam_root: PathBuf,
+    pub rendering: Rendering,
+    pub extra_args: String,
+    pub enable_overlay: bool,
+}
+
+/// Normalize a prefix path: Proton expects the directory that *contains* `pfx`.
+pub fn prefix_parent(path: &Path) -> PathBuf {
+    if path.file_name().map(|name| name == "pfx").unwrap_or(false) {
+        path.parent().unwrap_or(path).to_path_buf()
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// Install Microsoft's native 64-bit `d3dcompiler_47.dll` into the Proton
+/// prefix. TruckersMP's overlay compiles D3D11 shaders, and Proton's vkd3d
+/// shader compiler currently crashes on them.
+pub fn ensure_native_d3dcompiler(options: &LaunchOptions, cache_dir: &Path) -> Result<()> {
+    let prefix = prefix_parent(&options.prefix);
+    let system32 = prefix
+        .join("pfx")
+        .join("drive_c")
+        .join("windows")
+        .join("system32");
+    let target = system32.join("d3dcompiler_47.dll");
+
+    if let Ok(hash) = tmp::hash_file(&target) {
+        if hash.eq_ignore_ascii_case(tmp::D3DCOMPILER_MD5) {
+            return Ok(());
+        }
+    }
+
+    let source = tmp::fetch_d3dcompiler(cache_dir)?;
+    if !system32.is_dir() {
+        initialize_prefix(options)?;
+    }
+    if !system32.is_dir() {
+        bail!(
+            "the Proton prefix does not contain {}; run the game once through Steam first",
+            system32.display()
+        );
+    }
+
+    let temporary = target.with_extension("dll.tmp");
+    fs::copy(&source, &temporary).with_context(|| {
+        format!(
+            "could not copy the shader compiler to {}",
+            temporary.display()
+        )
+    })?;
+    fs::rename(&temporary, &target)
+        .with_context(|| format!("could not install {}", target.display()))?;
+
+    let hash = tmp::hash_file(&target)?;
+    if !hash.eq_ignore_ascii_case(tmp::D3DCOMPILER_MD5) {
+        bail!("the installed shader compiler has an unexpected checksum");
+    }
+    Ok(())
+}
+
+fn initialize_prefix(options: &LaunchOptions) -> Result<()> {
+    let prefix = prefix_parent(&options.prefix);
+    fs::create_dir_all(&prefix)
+        .with_context(|| format!("could not create {}", prefix.display()))?;
+    let app_id = options.game.app_id().to_string();
+    let status = Command::new(&options.proton.executable)
+        .args(["run", "wineboot"])
+        .current_dir(&options.game_dir)
+        .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", &options.steam_root)
+        .env("STEAM_COMPAT_DATA_PATH", &prefix)
+        .env("SteamAppId", &app_id)
+        .env("SteamGameId", &app_id)
+        .env("PROTON_USE_WINED3D", "0")
+        .env_remove("LD_LIBRARY_PATH")
+        .env_remove("LD_PRELOAD")
+        .env_remove("PYTHONHOME")
+        .env_remove("PYTHONPATH")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .context("could not run wineboot to initialize the Proton prefix")?;
+    if !status.success() {
+        bail!("wineboot failed while initializing the Proton prefix");
+    }
+    Ok(())
+}
+
+pub fn prepare_injector(destination: &Path) -> Result<PathBuf> {
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("could not create {}", parent.display()))?;
+    }
+    let current = fs::read(destination).ok();
+    if current.as_deref() != Some(INJECTOR_BYTES) {
+        let temporary = destination.with_extension("exe.tmp");
+        fs::write(&temporary, INJECTOR_BYTES)
+            .with_context(|| format!("could not write {}", temporary.display()))?;
+        fs::rename(&temporary, destination)
+            .with_context(|| format!("could not install {}", destination.display()))?;
+    }
+    Ok(destination.to_path_buf())
+}
+
+/// Check that a file is a native PE32+ image for x86-64. This catches text
+/// files, truncated downloads and random files placed in the client directory
+/// before Proton starts the game.
+pub fn is_pe64(path: &Path) -> bool {
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    let mut dos_header = [0u8; 64];
+    if file.read_exact(&mut dos_header).is_err() {
+        return false;
+    }
+    if dos_header[0] != b'M' || dos_header[1] != b'Z' {
+        return false;
+    }
+    let pe_offset = u32::from_le_bytes([
+        dos_header[0x3c],
+        dos_header[0x3d],
+        dos_header[0x3e],
+        dos_header[0x3f],
+    ]) as u64;
+    if !(64..=16 * 1024 * 1024).contains(&pe_offset) {
+        return false;
+    }
+    if file.seek(SeekFrom::Start(pe_offset)).is_err() {
+        return false;
+    }
+    let mut nt_header = [0u8; 6];
+    if file.read_exact(&mut nt_header).is_err() {
+        return false;
+    }
+    &nt_header[0..4] == b"PE\0\0" && u16::from_le_bytes([nt_header[4], nt_header[5]]) == 0x8664
+}
+
+pub fn build_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
+    if !options.proton.executable.is_file() {
+        bail!(
+            "the selected Proton executable does not exist: {}",
+            options.proton.executable.display()
+        );
+    }
+
+    let game_exe = options
+        .game_dir
+        .join("bin")
+        .join("win_x64")
+        .join(options.game.exe_name());
+    if !game_exe.is_file() {
+        bail!(
+            "{} was not found. Enable Steam Play (Proton) for the game in Steam once so the Windows build is downloaded.",
+            game_exe.display()
+        );
+    }
+
+    let core = options.mod_dir.join(options.game.core_dll());
+    if !core.is_file() {
+        bail!(
+            "the TruckersMP core DLL is missing ({}). Install or update the client first.",
+            core.display()
+        );
+    }
+    if !is_pe64(&core) {
+        bail!(
+            "the TruckersMP core DLL is not a valid 64-bit Windows DLL ({}). \
+             Install or update the client again, and do not place unrelated files in the client directory.",
+            core.display()
+        );
+    }
+
+    let prefix = prefix_parent(&options.prefix);
+    fs::create_dir_all(&prefix)
+        .with_context(|| format!("could not create the Proton prefix at {}", prefix.display()))?;
+
+    let mut arguments = vec![
+        "run".to_string(),
+        injector.to_string_lossy().to_string(),
+        options.game_dir.to_string_lossy().to_string(),
+        options.mod_dir.to_string_lossy().to_string(),
+        "-rdevice".to_string(),
+        options.rendering.arg().to_string(),
+        "-nointro".to_string(),
+        "-64bit".to_string(),
+        // DirectStorage's Windows implementation is a common crash source
+        // under Proton. The game falls back to its normal loader.
+        "-nodstorage".to_string(),
+    ];
+
+    let extra = shell_words::split(options.extra_args.trim())
+        .context("the extra game arguments are not quoted correctly")?;
+    arguments.extend(extra);
+
+    let app_id = options.game.app_id().to_string();
+    let mut overrides = std::env::var("WINEDLLOVERRIDES").unwrap_or_default();
+    if !overrides
+        .split(';')
+        .any(|part| part.trim_start().starts_with("d3dcompiler_47"))
+    {
+        if !overrides.is_empty() && !overrides.ends_with(';') {
+            overrides.push(';');
+        }
+        overrides.push_str("d3dcompiler_47=n,b");
+    }
+
+    let mut command = Command::new(&options.proton.executable);
+    command
+        .args(&arguments)
+        .current_dir(&options.game_dir)
+        .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", &options.steam_root)
+        .env("STEAM_COMPAT_DATA_PATH", &prefix)
+        .env("SteamAppId", &app_id)
+        .env("SteamGameId", &app_id)
+        .env("SteamAppID", &app_id)
+        .env("PROTON_USE_WINED3D", "0")
+        .env("WINEDLLOVERRIDES", overrides)
+        // The launcher's own runtime must not leak into Proton. In particular,
+        // an LD_LIBRARY_PATH from a Nix wrapper or a Flatpak environment can
+        // stop Proton from finding its own libraries.
+        .env_remove("LD_LIBRARY_PATH")
+        .env_remove("LD_PRELOAD")
+        .env_remove("PYTHONHOME")
+        .env_remove("PYTHONPATH");
+
+    if options.enable_overlay {
+        let overlay = options
+            .steam_root
+            .join("ubuntu12_64")
+            .join("gameoverlayrenderer.so");
+        if overlay.is_file() {
+            command.env("LD_PRELOAD", overlay);
+        }
+    }
+
+    Ok(command)
+}
+
+pub fn spawn(command: &mut Command) -> Result<Child> {
+    command
+        .spawn()
+        .context("could not start Proton. Check the selected Proton installation.")
+}
+
+pub fn describe(options: &LaunchOptions, injector: &Path) -> String {
+    let mut parts = vec![
+        options.proton.executable.to_string_lossy().to_string(),
+        "run".to_string(),
+        injector.to_string_lossy().to_string(),
+        options.game_dir.to_string_lossy().to_string(),
+        options.mod_dir.to_string_lossy().to_string(),
+        "-rdevice".to_string(),
+        options.rendering.arg().to_string(),
+        "-nointro".to_string(),
+        "-64bit".to_string(),
+        // DirectStorage's Windows implementation is a common crash source
+        // under Proton. The game falls back to its normal loader.
+        "-nodstorage".to_string(),
+    ];
+    if let Ok(extra) = shell_words::split(options.extra_args.trim()) {
+        parts.extend(extra);
+    }
+    shell_words::join(parts)
+}
+
+/// Stop all Wine processes in the prefix. This is more reliable than killing
+/// the `proton` process, because the game itself runs in a detached wineserver.
+pub fn kill_wine(options: &LaunchOptions) -> bool {
+    let prefix = prefix_parent(&options.prefix);
+    for candidate in [
+        options.proton.directory.join("dist/bin/wineserver"),
+        options.proton.directory.join("files/bin/wineserver"),
+    ] {
+        if !candidate.is_file() {
+            continue;
+        }
+        let status = Command::new(candidate)
+            .arg("-k")
+            .env("WINEPREFIX", prefix.join("pfx"))
+            .env("STEAM_COMPAT_DATA_PATH", &prefix)
+            .status();
+        if matches!(status, Ok(status) if status.success()) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_pe64, prefix_parent};
+    use std::io::Write;
+    use std::path::Path;
+
+    #[test]
+    fn strips_pfx_from_a_prefix_path() {
+        assert_eq!(
+            prefix_parent(Path::new("/tmp/compatdata/227300/pfx")),
+            Path::new("/tmp/compatdata/227300")
+        );
+        assert_eq!(
+            prefix_parent(Path::new("/tmp/compatdata/227300")),
+            Path::new("/tmp/compatdata/227300")
+        );
+    }
+
+    #[test]
+    fn rejects_non_pe_files() {
+        let path = std::env::temp_dir().join(format!("truckersmp-pe-test-{}", std::process::id()));
+        let mut file = std::fs::File::create(&path).unwrap();
+        file.write_all(b"not a windows executable\n").unwrap();
+        drop(file);
+        assert!(!is_pe64(&path));
+        let _ = std::fs::remove_file(&path);
+    }
+}
