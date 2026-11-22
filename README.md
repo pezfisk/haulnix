@@ -1,0 +1,268 @@
+# TruckersMP Linux Launcher
+
+A native Rust + [Slint](https://slint.dev) desktop launcher for
+[TruckersMP](https://truckersmp.com), the multiplayer mod for **Euro Truck
+Simulator 2** and **American Truck Simulator**, on Linux.
+
+TruckersMP itself has no native Linux client: the games and the mod are Windows
+binaries. This launcher installs the official mod files, starts the Windows game
+through Proton, and injects the TruckersMP core DLL. Account login and server
+selection happen inside the game, exactly as with the official Windows launcher.
+
+> This is an unofficial community project. It is not affiliated with
+> TruckersMP, SCS Software, or Valve.
+
+## Features
+
+- Native desktop UI (no Electron, no web view, no Windows launcher under Wine)
+- Detects Steam libraries, the Windows build of ETS2/ATS, existing Proton
+  prefixes, and Proton/GE-Proton/CachyOS installations
+- Downloads and updates the official TruckersMP client files, verifying every
+  file with its published MD5 checksum
+- Bundled 54 KiB Windows injector, built from source, so no Windows launcher is
+  needed
+- Live TruckersMP server status from the public API
+- One-click **Install & Play**, per-game settings, activity log, and a headless
+  CLI for troubleshooting
+- Sensible Linux defaults: Direct3D 11 with Microsoft's native shader compiler
+  (required by the current TruckersMP overlay), `-nodstorage` (avoids a common
+  Proton crash), and a recommendation for Proton 9/8
+- Nix flake, AppImage build script, and GitHub Actions AppImage workflow
+
+## Requirements
+
+- Linux x86-64
+- Steam with the **Windows** build of ETS2 and/or ATS available through Proton.
+  If the game directory has no `bin/win_x64`, enable Steam Play/Proton for the
+  game in Steam once and start it once so Steam downloads the Windows depot.
+- A Proton installation. **Proton 9.0 or 8.0 is recommended** (GE-Proton 9/10
+  also works). Proton 11+ currently has Steam IPC problems when Proton is
+  started outside of Steam.
+- The launcher downloads Microsoft's native 64-bit `d3dcompiler_47.dll`
+  (about 4.3 MiB) and verifies its MD5; the TruckersMP overlay needs it. The URL
+  can be overridden with `TMP_D3DCOMPILER_URL`.
+- Steam running and signed in while playing (the game and the mod need it).
+
+The native Linux build of the game does **not** need to be running, but keeping
+it installed helps with DLC entitlements under Proton.
+
+## Install
+
+### NixOS / Nix
+
+```bash
+# from a checkout
+nix run .
+
+# install into your profile
+nix profile install .
+
+# or build the package
+nix build .
+./result/bin/truckersmp-linux
+```
+
+The flake provides a development shell with Rust, the MinGW cross compiler used
+for the injector, and the GUI runtime libraries:
+
+```bash
+nix develop
+cargo run
+```
+
+### Other distributions (from source)
+
+Build dependencies:
+
+- Rust 1.95+
+- A C compiler and `pkg-config`
+- `python3` (Proton's launcher script uses it)
+- `fontconfig`, `freetype`, `libGL`, `wayland`, `libxkbcommon`, X11 libraries
+- `x86_64-w64-mingw32-gcc` (MinGW-w64) to build the injector
+
+```bash
+cargo build --release
+./target/release/truckersmp-linux
+```
+
+If the MinGW compiler has a non-standard name or needs extra flags:
+
+```bash
+MINGW_CC=/path/to/x86_64-w64-mingw32-gcc \
+MINGW_LDFLAGS="-L/path/to/mcfgthread/lib" \
+cargo build --release
+```
+
+### AppImage
+
+A portable AppImage can be built on Ubuntu 22.04 (older glibc, wider
+compatibility) or with the included GitHub Actions workflow
+(`.github/workflows/appimage.yml`):
+
+```bash
+sudo apt-get install build-essential pkg-config patchelf mingw-w64 \
+  libfontconfig1-dev libfreetype-dev libgl1-mesa-dev \
+  libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev \
+  libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev \
+  librsvg2-bin libfuse2
+./scripts/build-appimage.sh
+```
+
+The result is `dist/TruckersMP-Linux-x86_64.AppImage`. The script downloads
+`linuxdeploy` into `.appimage-tools/`. On systems without FUSE it sets
+`APPIMAGE_EXTRACT_AND_RUN=1`.
+
+The AppImage bundles the launcher and its libraries, but **not** Steam, Proton,
+the game, GPU drivers, or `python3`; those must exist on the target machine.
+On NixOS, the Nix package is the better choice; building the AppImage on NixOS
+requires an FHS container or the CI workflow.
+
+## Usage
+
+Launch `truckersmp-linux` with no arguments for the desktop UI. The first run
+detects Steam and Proton; if anything is missing, the dashboard explains what
+to fix.
+
+### CLI
+
+```bash
+truckersmp-linux --check                 # print detected paths, games and Proton versions
+truckersmp-linux --update --game ets2    # install/update the client files only
+truckersmp-linux --launch --game ets2    # update, start Proton, wait for exit
+truckersmp-linux --dry-run --game ets2   # print the exact Proton command and env
+truckersmp-linux --game ats              # open the UI for ATS
+truckersmp-linux --version
+```
+
+`--check` is useful for bug reports: it performs no network requests.
+
+### Where things are stored
+
+| What | Path |
+| --- | --- |
+| Settings | `~/.config/truckersmp-linux/config.json` |
+| Client files | `~/.local/share/truckersmp-linux/TruckersMP` |
+| Injector | `~/.local/share/truckersmp-linux/bin/truckersmp-inject.exe` |
+| Launcher log | `~/.local/share/truckersmp-linux/logs/launcher.log` |
+
+The mod directory can be changed in the settings. By default the game's own
+Steam Proton prefix (`steamapps/compatdata/<appid>`) is used, so your existing
+profile, graphics settings and controls are kept. If that prefix does not
+exist, a dedicated prefix is created under the data directory.
+
+## How it works
+
+1. Steam is located through `libraryfolders.vdf`; each library is searched for
+   `Euro Truck Simulator 2/bin/win_x64/eurotrucks2.exe` (or the ATS equivalent).
+2. The client manifest is fetched from
+   `https://update.ets2mp.com/files.json` (with
+   `download-new.ets2mp.com` as a download fallback). Missing or changed files
+   are downloaded from `download.ets2mp.com` and verified against their MD5.
+   On networks that drop the CDN's Cloudflare address range, the launcher
+   automatically falls back to other reachable Cloudflare edge addresses for
+   the same hostnames (TLS still validates the `ets2mp.com` certificate).
+3. A small Windows helper (`injector/inject.c`, compiled with MinGW) starts the
+   game suspended, loads `core_ets2mp.dll` / `core_atsmp.dll` into it, and
+   resumes it. This is the same technique used by the official launcher. If the
+   core DLL cannot be loaded, the helper aborts the suspended game instead of
+   leaving you in single-player without noticing.
+4. The launcher downloads Microsoft's native 64-bit `d3dcompiler_47.dll`,
+   verifies its MD5, installs it into the prefix's `system32`, and sets
+   `WINEDLLOVERRIDES=d3dcompiler_47=n,b`. TruckersMP's D3D11 overlay compiles
+   shaders that Proton's vkd3d compiler crashes on.
+5. Proton runs the helper with `STEAM_COMPAT_DATA_PATH` pointing at the chosen
+   prefix and `SteamAppId` set to the game's AppID.
+
+## Troubleshooting
+
+**"Could not reach the TruckersMP update server"**
+
+The TruckersMP CDN has historically used Cloudflare address ranges that some
+ISPs drop. The launcher resolves `update.ets2mp.com` and
+`download.ets2mp.com` and, if the default addresses are unreachable, retries
+the same hostnames through other working Cloudflare edge addresses. You can
+override the addresses explicitly with a comma-separated list:
+
+```bash
+TMP_CDN_IPS=104.26.10.43,172.67.73.225 truckersmp-linux
+```
+
+The launcher still validates the `ets2mp.com` TLS certificate; the address is
+only a network path.
+
+**The game starts but TruckersMP does not appear**
+
+The launcher now refuses to start the game unless the core DLL is a valid
+64-bit Windows PE and the injector successfully loads it. If you still get a
+plain single-player launch, check the activity log and:
+
+- Re-run **Install / update client** so all 176 official files (about 740 MiB)
+  are present and checksum-verified.
+- Make sure the selected Proton is 9 or 8, keep the rendering backend on
+  **Direct3D 11**, and start Steam before playing. The launcher installs the
+  native 64-bit `d3dcompiler_47.dll` automatically; Proton's vkd3d shader
+  compiler currently crashes on TruckersMP's overlay shaders.
+- OpenGL is available as a fallback, but the current TruckersMP client can fail
+  to initialize the game's OpenGL device.
+- Look at the injector log inside the Proton prefix:
+  `drive_c/users/steamuser/Temp/truckersmp-linux-injector.log`.
+- Check the game's `Documents/ETS2MP/Logs` directory for the TruckersMP client
+  log.
+
+**No Proton found / game not ready**
+
+Install Proton 9.0 in Steam: *Library → Tools → Proton 9.0*. Then open the game
+once with Steam Play forced on, so the Windows depot is downloaded and the
+prefix is created. Press **Refresh** in the launcher.
+
+**Game starts but TruckersMP does not appear**
+
+- Make sure the selected Proton is 9.0 or 8.0, not 11/Experimental.
+- Keep the rendering backend on **Direct3D 11**. The launcher installs the
+  native shader compiler needed by the TruckersMP overlay. OpenGL is a
+  compatibility fallback and may fail with the current client.
+- Start Steam first and confirm you are signed in.
+- Look at `~/.local/share/truckersmp-linux/logs/launcher.log` and at the game's
+  `Documents/ETS2MP/Logs` inside the Proton prefix.
+
+**Crash mentioning `dstorage.dll`**
+
+The launcher already passes `-nodstorage`, which disables DirectStorage. This
+is the known workaround for the Windows build under Proton.
+
+**Login dialog appears but credentials fail**
+
+Log in with your TruckersMP account inside the game. The launcher never asks
+for, stores, or transmits your TruckersMP password. It only downloads the
+public client files from TruckersMP's update servers.
+
+**DLC missing in multiplayer**
+
+With Proton, TruckersMP needs the native Linux version of the game installed
+(or at least a pending download) so Steam exposes DLC entitlements. Install the
+native build alongside the Windows one.
+
+## Development
+
+```
+src/
+  main.rs      CLI entry point
+  ui.rs        Slint UI bridge, worker threads, state
+  detect.rs    Steam libraries, game installs, Proton versions
+  runtime.rs   resolves the final game/Proton/prefix combination
+  tmp.rs       TruckersMP API, file manifest, MD5 downloads
+  launch.rs    Proton command, injector, wineserver handling
+  config.rs    XDG paths and JSON settings
+ui/app.slint   declarative UI
+injector/      tiny Windows DLL injector (C, MinGW)
+```
+
+The injector builds automatically through `build.rs`. Set `TMP_INJECTOR_EXE` to
+use a prebuilt helper instead (useful for packaging). Set `MINGW_CC` and
+`MINGW_LDFLAGS` for non-standard cross toolchains.
+
+## License
+
+MIT. The injector is based on the technique and code of
+[truckersmp-cli](https://github.com/truckersmp-cli/truckersmp-cli) (MIT); see
+`injector/README.md`.

@@ -1,0 +1,41 @@
+name: Build AppImage
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-appimage:
+    name: Build AppImage
+    # Ubuntu 22.04 has an older glibc, so the AppImage runs on more distros.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config patchelf file wget curl \
+            mingw-w64 \
+            libfontconfig1-dev libfreetype6-dev libgl1-mesa-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libxinerama-dev librsvg2-bin libfuse2
+
+      - name: Build AppImage
+        run: |
+          chmod +x scripts/build-appimage.sh
+          VERSION="${GITHUB_REF_NAME#v}" ./scripts/build-appimage.sh
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: dist/*.AppImage
