@@ -2,10 +2,9 @@
 #
 # Build a portable TruckersMP Linux AppImage.
 #
-# Intended for a normal FHS distribution (Ubuntu 22.04 or similar), because the
-# resulting binary should link against a reasonably old glibc. On NixOS use the
-# Nix package or run this script inside a Ubuntu container / the GitHub
-# workflow.
+# For a portable artifact, build on Ubuntu 22.04 (or the GitHub workflow).
+# The Nix dev shell `nix develop .#appimage` provides linuxdeploy and all other
+# tools for a local build, but a Nix-built binary carries Nix link paths.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,20 +26,46 @@ need() {
 }
 
 need cargo "install Rust: https://rustup.rs"
-need x86_64-w64-mingw32-gcc "install mingw-w64; it builds the Windows injector"
+if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 && [ -z "${MINGW_CC:-}" ]; then
+    echo "error: x86_64-w64-mingw32-gcc (or MINGW_CC) is required; it builds the Windows injector" >&2
+    exit 1
+fi
 need pkg-config "install pkg-config"
 need strip "install binutils"
+need patchelf "install patchelf"
 
 mkdir -p "$DIST" "$TOOLS"
 export APPIMAGE_EXTRACT_AND_RUN=1
 
-# linuxdeploy is itself distributed as an AppImage.
-LINUXDEPLOY="$TOOLS/linuxdeploy-x86_64.AppImage"
+# linuxdeploy is shipped as an AppImage and bundles its appimage output plugin.
+# An explicit LINUXDEPLOY override wins; otherwise fetch the official AppImage.
+# On NixOS, run it through appimage-run so its FHS dependencies are available.
+LINUXDEPLOY="${LINUXDEPLOY:-}"
+if [ -z "$LINUXDEPLOY" ]; then
+    LINUXDEPLOY_APPIMAGE="$TOOLS/linuxdeploy-x86_64.AppImage"
+    if [ ! -x "$LINUXDEPLOY_APPIMAGE" ]; then
+        need curl "install curl, or provide LINUXDEPLOY=/path/to/linuxdeploy"
+        echo "Downloading linuxdeploy…"
+        curl -fsSL -o "$LINUXDEPLOY_APPIMAGE" \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+        chmod +x "$LINUXDEPLOY_APPIMAGE"
+    fi
+    if command -v appimage-run >/dev/null 2>&1; then
+        LINUXDEPLOY_WRAPPER="$TOOLS/linuxdeploy"
+        rm -f "$LINUXDEPLOY_WRAPPER"
+        cat > "$LINUXDEPLOY_WRAPPER" <<EOF
+#!/bin/sh
+exec appimage-run "$LINUXDEPLOY_APPIMAGE" "\$@"
+EOF
+        chmod +x "$LINUXDEPLOY_WRAPPER"
+        LINUXDEPLOY="$LINUXDEPLOY_WRAPPER"
+    else
+        LINUXDEPLOY="$LINUXDEPLOY_APPIMAGE"
+    fi
+fi
 if [ ! -x "$LINUXDEPLOY" ]; then
-    echo "Downloading linuxdeploy…"
-    curl -fsSL -o "$LINUXDEPLOY" \
-        https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-    chmod +x "$LINUXDEPLOY"
+    echo "error: LINUXDEPLOY is not executable: $LINUXDEPLOY" >&2
+    exit 1
 fi
 
 if [ ! -f assets/truckersmp-linux.png ]; then
@@ -63,15 +88,26 @@ export LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
 export ARCH=x86_64
 
 # Slint's winit backend loads these at runtime; linuxdeploy does not see them
-# as NEEDED entries. Bundle them when the host has them.
-LD_CONFIG="$(command -v ldconfig || echo /sbin/ldconfig)"
+# as NEEDED entries. Bundle them when the host has ldconfig.
+LD_CONFIG=""
+if command -v ldconfig >/dev/null 2>&1; then
+    LD_CONFIG="$(command -v ldconfig)"
+elif [ -x /sbin/ldconfig ]; then
+    LD_CONFIG=/sbin/ldconfig
+fi
+# Nix's ldconfig has no system cache; don't let pipefail abort the build.
+if [ -n "$LD_CONFIG" ] && ! "$LD_CONFIG" -p >/dev/null 2>&1; then
+    LD_CONFIG=""
+fi
 LIB_ARGS=()
-for lib in libwayland-client.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0; do
-    path="$("$LD_CONFIG" -p 2>/dev/null | awk -v name="$lib" '$1 == name { print $NF; exit }')"
-    if [ -n "$path" ]; then
-        LIB_ARGS+=(--library "$path")
-    fi
-done
+if [ -n "$LD_CONFIG" ]; then
+    for lib in libwayland-client.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0; do
+        path="$("$LD_CONFIG" -p 2>/dev/null | awk -v name="$lib" '$1 == name { print $NF; exit }' || true)"
+        if [ -n "$path" ]; then
+            LIB_ARGS+=(--library "$path")
+        fi
+    done
+fi
 
 rm -rf "$BUILD"
 mkdir -p "$BUILD"

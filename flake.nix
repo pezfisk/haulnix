@@ -45,6 +45,7 @@
                 ]);
             };
             cargoLock.lockFile = ./Cargo.lock;
+            checkType = "debug";
 
             nativeBuildInputs = with pkgs; [
               pkg-config
@@ -86,9 +87,33 @@
         let
           mingw = pkgs.pkgsCross.mingw-msvcrt-x86_64.stdenv.cc;
           mcfgthread = pkgs.pkgsCross.mingw-msvcrt-x86_64.windows.mcfgthreads;
-        in
-        {
-          default = pkgs.mkShell {
+          runtimeLibs = with pkgs; [
+            fontconfig
+            freetype
+            libGL
+            libxkbcommon
+            wayland
+            libX11
+            libxcursor
+            libXi
+            libXrandr
+            libXinerama
+          ];
+          appimageTools = with pkgs; [
+            patchelf
+            file
+            librsvg
+            squashfs-tools
+            zsync
+            desktop-file-utils
+            appstream
+            appimage-run
+            fuse3
+            curl
+            wget
+            binutils
+          ];
+          shell = pkgs.mkShell {
             nativeBuildInputs = with pkgs; [
               cargo
               rustc
@@ -97,39 +122,23 @@
               pkg-config
               gcc
               python3
-            ];
-            buildInputs = with pkgs; [
-              fontconfig
-              freetype
-              libGL
-              libxkbcommon
-              wayland
-              libX11
-              libxcursor
-              libXi
-              libXrandr
-              libXinerama
-            ];
+            ] ++ appimageTools;
+            buildInputs = runtimeLibs;
             MINGW_LDFLAGS = "-L${mcfgthread}/lib";
             MINGW_CC = "${mingw}/bin/x86_64-w64-mingw32-gcc";
+            APPIMAGE_EXTRACT_AND_RUN = "1";
             RUST_BACKTRACE = "1";
             shellHook = ''
               export LD_LIBRARY_PATH="${
-                pkgs.lib.makeLibraryPath [
-                  pkgs.fontconfig
-                  pkgs.freetype
-                  pkgs.libGL
-                  pkgs.libxkbcommon
-                  pkgs.wayland
-                  pkgs.libX11
-                  pkgs.libxcursor
-                  pkgs.libXi
-                  pkgs.libXrandr
-                  pkgs.libXinerama
-                ]
+                pkgs.lib.makeLibraryPath runtimeLibs
               }''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
             '';
           };
+        in
+        {
+          default = shell;
+          # Same environment; convenient for local AppImage builds.
+          appimage = shell;
         }
       );
 
@@ -137,6 +146,17 @@
         default = {
           type = "app";
           program = "${self.packages.${pkgs.system}.default}/bin/truckersmp-linux";
+        };
+        build-appimage = {
+          type = "app";
+          program = toString (pkgs.writeShellScript "build-truckersmp-appimage" ''
+            if [ ! -x ./scripts/build-appimage.sh ]; then
+              echo "Run this from the project checkout." >&2
+              exit 1
+            fi
+            exec ${pkgs.nix}/bin/nix --extra-experimental-features "nix-command flakes" \
+              develop ${self.outPath}#appimage --command ./scripts/build-appimage.sh "$@"
+          '');
         };
       });
     };

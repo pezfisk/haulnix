@@ -101,21 +101,33 @@ compatibility) or with the included GitHub Actions workflow
 
 ```bash
 sudo apt-get install build-essential pkg-config patchelf mingw-w64 \
-  libfontconfig1-dev libfreetype-dev libgl1-mesa-dev \
+  libfontconfig1-dev libfreetype6-dev libgl1-mesa-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev \
   libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev \
   librsvg2-bin libfuse2
 ./scripts/build-appimage.sh
 ```
 
-The result is `dist/TruckersMP-Linux-x86_64.AppImage`. The script downloads
-`linuxdeploy` into `.appimage-tools/`. On systems without FUSE it sets
-`APPIMAGE_EXTRACT_AND_RUN=1`.
+On Nix, the `appimage` dev shell already contains the build toolchain:
+
+```bash
+nix develop .#appimage
+./scripts/build-appimage.sh
+# or, from the project root:
+nix run .#build-appimage
+```
+
+The script downloads the official `linuxdeploy` AppImage (which bundles its
+AppImage output plugin) into `.appimage-tools/`. On NixOS it runs that builder
+through `appimage-run`; on other systems it uses `APPIMAGE_EXTRACT_AND_RUN=1`
+when FUSE is unavailable.
+
+The result is `dist/TruckersMP-Linux-x86_64.AppImage`. A Nix-built AppImage
+contains Nix link paths and is intended for local testing on NixOS; the Ubuntu
+workflow produces the portable artifact.
 
 The AppImage bundles the launcher and its libraries, but **not** Steam, Proton,
 the game, GPU drivers, or `python3`; those must exist on the target machine.
-On NixOS, the Nix package is the better choice; building the AppImage on NixOS
-requires an FHS container or the CI workflow.
 
 ## Usage
 
