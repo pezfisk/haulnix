@@ -12,6 +12,8 @@ pub struct Steam {
     pub roots: Vec<PathBuf>,
     /// Every library folder, including the root library.
     pub libraries: Vec<PathBuf>,
+    /// Whether this is the Flatpak build of Steam.
+    pub flatpak: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -80,10 +82,14 @@ pub fn detect() -> Detection {
     let roots = steam_roots();
     let steam = roots.first().cloned().map(|root| {
         let libraries = steam_libraries(&roots);
+        let flatpak = root
+            .components()
+            .any(|part| part.as_os_str() == "com.valvesoftware.Steam");
         Steam {
             root,
             roots: roots.clone(),
             libraries,
+            flatpak,
         }
     });
 

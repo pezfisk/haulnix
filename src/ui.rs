@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Read};
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
@@ -9,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::config::{AppPaths, Config};
@@ -94,7 +95,22 @@ pub fn run(game: Option<Game>) -> Result<()> {
             let _ = config.save(&paths.config_file);
         }
     }
-    let ui = AppWindow::new().map_err(|error| anyhow!("could not create the window: {error}"))?;
+    let ui = match AppWindow::new() {
+        Ok(ui) => ui,
+        Err(error) => {
+            let message = error.to_string();
+            // The winit backend picks the OpenGL renderer by default and does
+            // not retry when the driver or EGL setup cannot create a context.
+            // The software renderer is compiled in, so restart with it instead
+            // of failing to start the launcher.
+            if std::env::var_os("SLINT_BACKEND").is_none()
+                && (message.contains("OpenGL") || message.contains("glutin"))
+            {
+                return restart_with_software(&paths, &message);
+            }
+            return Err(anyhow!("could not create the window: {error}"));
+        }
+    };
 
     let (tx, rx) = mpsc::channel();
     let shared = Arc::new(Shared {
@@ -156,9 +172,33 @@ pub fn run(game: Option<Game>) -> Result<()> {
             .set(Some(Instant::now() + Duration::from_secs(3)));
     }
 
-    app.ui
-        .run()
-        .map_err(|error| anyhow!("the UI stopped with an error: {error}"))
+    if let Err(error) = app.ui.run() {
+        let message = error.to_string();
+        if std::env::var_os("SLINT_BACKEND").is_none()
+            && (message.contains("OpenGL") || message.contains("glutin"))
+        {
+            return restart_with_software(&paths, &message);
+        }
+        return Err(anyhow!("the UI stopped with an error: {error}"));
+    }
+    Ok(())
+}
+
+/// Re-run the launcher in a fresh process with Slint's software renderer.
+/// This is used when the default OpenGL renderer cannot create a context.
+fn restart_with_software(paths: &AppPaths, message: &str) -> Result<()> {
+    util::log_line(
+        paths,
+        &format!("OpenGL renderer unavailable ({message}); retrying with the software renderer"),
+    );
+    let executable = std::env::current_exe().context("could not locate the launcher executable")?;
+    let error = std::process::Command::new(executable)
+        .args(std::env::args_os().skip(1))
+        .env("SLINT_BACKEND", "winit-software")
+        .exec();
+    Err(anyhow!(
+        "could not restart the launcher with the software renderer: {error}"
+    ))
 }
 
 impl AppUi {
@@ -950,6 +990,7 @@ impl AppUi {
         let options = resolved.launch_options(&config, mod_dir);
         self.last_options.replace(Some(options.clone()));
         let cache_dir = paths.data_dir.join("dlls");
+        let flatpak = options.flatpak;
         self.shared.busy.store(true, Ordering::SeqCst);
         self.ui.set_busy(true);
         self.ui.set_primary_enabled(false);
@@ -966,6 +1007,9 @@ impl AppUi {
             let result = launch::ensure_native_d3dcompiler(&options, &cache_dir)
                 .and_then(|_| launch::build_command(&options, &injector))
                 .and_then(|mut command| {
+                    if flatpak {
+                        launch::stop_flatpak_steam();
+                    }
                     command
                         .stdin(Stdio::null())
                         .stdout(Stdio::piped())

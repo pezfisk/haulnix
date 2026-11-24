@@ -11,6 +11,7 @@ pub struct Resolved {
     pub proton: Proton,
     pub prefix: PathBuf,
     pub steam_root: PathBuf,
+    pub flatpak: bool,
 }
 
 impl Resolved {
@@ -22,6 +23,7 @@ impl Resolved {
             mod_dir,
             prefix: self.prefix.clone(),
             steam_root: self.steam_root.clone(),
+            flatpak: self.flatpak,
             rendering: config.rendering,
             extra_args: config.extra_args.clone(),
             enable_overlay: config.enable_overlay,
@@ -78,6 +80,7 @@ pub fn resolve(config: &Config, paths: &AppPaths) -> Result<Resolved> {
     .context("no Proton installation was found. Install Proton 9.0 from Steam first.")?;
 
     let steam_root = steam.root.clone();
+    let flatpak = steam.flatpak;
 
     let prefix = config
         .prefix_path
@@ -95,5 +98,6 @@ pub fn resolve(config: &Config, paths: &AppPaths) -> Result<Resolved> {
         proton,
         prefix,
         steam_root,
+        flatpak,
     })
 }

@@ -144,6 +144,9 @@ fn check(game: Option<Game>) -> Result<()> {
     match &detection.steam {
         Some(steam) => {
             println!("Steam root: {}", steam.root.display());
+            if steam.flatpak {
+                println!("Steam installation: Flatpak (com.valvesoftware.Steam)");
+            }
             if steam.roots.len() > 1 {
                 println!("Other Steam roots:");
                 for root in steam.roots.iter().skip(1) {
@@ -250,7 +253,10 @@ fn start(paths: &AppPaths, config: &Config) -> Result<()> {
     println!("Ensuring the native Direct3D shader compiler…");
     launch::ensure_native_d3dcompiler(&options, &paths.data_dir.join("dlls"))?;
     let mut command = launch::build_command(&options, &injector)?;
-    println!("{}", launch::describe(&options, &injector));
+    println!("{}", launch::describe(&options, &injector)?);
+    if options.flatpak {
+        launch::stop_flatpak_steam();
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::inherit())
@@ -267,7 +273,10 @@ fn print_command(paths: &AppPaths, config: &Config) -> Result<()> {
     let injector = launch::prepare_injector(&paths.injector)?;
     let mod_dir = config.mod_dir(paths);
     let options = resolved.launch_options(config, mod_dir);
-    println!("{}", launch::describe(&options, &injector));
+    if resolved.flatpak {
+        launch::prepare_flatpak_helper(&launch::flatpak_helper_path(&injector))?;
+    }
+    println!("{}", launch::describe(&options, &injector)?);
     println!();
     println!(
         "STEAM_COMPAT_CLIENT_INSTALL_PATH={}",

@@ -32,7 +32,8 @@ selection happen inside the game, exactly as with the official Windows launcher.
 ## Requirements
 
 - Linux x86-64
-- Steam with the **Windows** build of ETS2 and/or ATS available through Proton.
+- Steam (native or Flatpak) with the **Windows** build of ETS2 and/or ATS
+  available through Proton.
   If the game directory has no `bin/win_x64`, enable Steam Play/Proton for the
   game in Steam once and start it once so Steam downloads the Windows depot.
 - A Proton installation. **Proton 9.0 or 8.0 is recommended** (GE-Proton 9/10
@@ -162,6 +163,18 @@ Steam Proton prefix (`steamapps/compatdata/<appid>`) is used, so your existing
 profile, graphics settings and controls are kept. If that prefix does not
 exist, a dedicated prefix is created under the data directory.
 
+### Flatpak Steam
+
+The Flatpak build of Steam is supported. Steam's IPC sockets are private to its
+Flatpak sandbox, so a Proton process started from the host cannot initialize
+SteamAPI. The launcher therefore restarts Steam inside a Flatpak sandbox where
+Proton also runs: Steam closes and reopens when you press Play, the launcher
+waits for the usual login, and then the game and TruckersMP start in that same
+sandbox. Your Steam library, Proton prefix and login are reused.
+
+The launcher needs the `flatpak` command on `PATH`; it is already present when
+Steam itself is installed as a Flatpak.
+
 ## How it works
 
 1. Steam is located through `libraryfolders.vdf`; each library is searched for
@@ -183,9 +196,24 @@ exist, a dedicated prefix is created under the data directory.
    `WINEDLLOVERRIDES=d3dcompiler_47=n,b`. TruckersMP's D3D11 overlay compiles
    shaders that Proton's vkd3d compiler crashes on.
 5. Proton runs the helper with `STEAM_COMPAT_DATA_PATH` pointing at the chosen
-   prefix and `SteamAppId` set to the game's AppID.
+   prefix and `SteamAppId` set to the game's AppID. With Flatpak Steam, Steam is
+   restarted inside a Flatpak sandbox and Proton runs in that same sandbox; this
+   is required for SteamAPI to reach the Steam client.
 
 ## Troubleshooting
+
+**Steam closes and reopens when I press Play (Flatpak)**
+
+This is expected. The launcher restarts Flatpak Steam inside the sandbox where
+Proton will run, waits for Steam to log in, and then starts the game. See
+[Flatpak Steam](#flatpak-steam).
+
+**The launcher window does not open (OpenGL error)**
+
+If the OpenGL renderer cannot create a context, the launcher logs the error and
+restarts itself with Slint's built-in software renderer, so the UI still opens.
+To force the software renderer explicitly, start it with
+`SLINT_BACKEND=winit-software truckersmp-linux`.
 
 **"Could not reach the TruckersMP update server"**
 

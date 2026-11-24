@@ -1,4 +1,5 @@
 use anyhow::{bail, Context, Result};
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -19,6 +20,7 @@ pub struct LaunchOptions {
     pub mod_dir: PathBuf,
     pub prefix: PathBuf,
     pub steam_root: PathBuf,
+    pub flatpak: bool,
     pub rendering: Rendering,
     pub extra_args: String,
     pub enable_overlay: bool,
@@ -156,6 +158,164 @@ pub fn is_pe64(path: &Path) -> bool {
     &nt_header[0..4] == b"PE\0\0" && u16::from_le_bytes([nt_header[4], nt_header[5]]) == 0x8664
 }
 
+pub const FLATPAK_APP_ID: &str = "com.valvesoftware.Steam";
+const FLATPAK_HELPER: &str = include_str!("flatpak_helper.py");
+
+/// Install the helper that starts Steam inside the Flatpak sandbox and waits
+/// for login before running Proton.
+pub fn prepare_flatpak_helper(destination: &Path) -> Result<PathBuf> {
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("could not create {}", parent.display()))?;
+    }
+    let current = fs::read(destination).ok();
+    if current.as_deref() != Some(FLATPAK_HELPER.as_bytes()) {
+        let temporary = destination.with_extension("py.tmp");
+        fs::write(&temporary, FLATPAK_HELPER)
+            .with_context(|| format!("could not write {}", temporary.display()))?;
+        fs::rename(&temporary, destination)
+            .with_context(|| format!("could not install {}", destination.display()))?;
+    }
+    Ok(destination.to_path_buf())
+}
+
+pub fn flatpak_helper_path(injector: &Path) -> PathBuf {
+    injector
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("truckersmp-flatpak-helper.py")
+}
+
+fn proton_arguments(options: &LaunchOptions, injector: &Path) -> Result<Vec<String>> {
+    let mut arguments = vec![
+        "run".to_string(),
+        injector.to_string_lossy().to_string(),
+        options.game_dir.to_string_lossy().to_string(),
+        options.mod_dir.to_string_lossy().to_string(),
+        "-rdevice".to_string(),
+        options.rendering.arg().to_string(),
+        "-nointro".to_string(),
+        "-64bit".to_string(),
+        // DirectStorage's Windows implementation is a common crash source
+        // under Proton. The game falls back to its normal loader.
+        "-nodstorage".to_string(),
+    ];
+    let extra = shell_words::split(options.extra_args.trim())
+        .context("the extra game arguments are not quoted correctly")?;
+    arguments.extend(extra);
+    Ok(arguments)
+}
+
+fn winedll_overrides() -> String {
+    let mut overrides = std::env::var("WINEDLLOVERRIDES").unwrap_or_default();
+    if !overrides
+        .split(';')
+        .any(|part| part.trim_start().starts_with("d3dcompiler_47"))
+    {
+        if !overrides.is_empty() && !overrides.ends_with(';') {
+            overrides.push(';');
+        }
+        overrides.push_str("d3dcompiler_47=n,b");
+    }
+    overrides
+}
+
+/// Build the `flatpak run` command that executes Proton inside the Flatpak
+/// sandbox. Steam's IPC is only visible inside that sandbox, so starting
+/// Steam and the game in the same sandbox is required for SteamAPI_Init().
+fn flatpak_arguments(
+    options: &LaunchOptions,
+    injector: &Path,
+    helper: &Path,
+) -> Result<Vec<String>> {
+    let app_id = options.game.app_id().to_string();
+    let prefix = prefix_parent(&options.prefix);
+    let mut arguments = vec![
+        "run".to_string(),
+        "--command=python3".to_string(),
+        format!("--cwd={}", options.game_dir.display()),
+    ];
+
+    let mut exposed = HashSet::new();
+    let mut expose = |path: &Path, arguments: &mut Vec<String>| {
+        if exposed.insert(path.to_path_buf()) {
+            arguments.push(format!("--filesystem={}", path.display()));
+        }
+    };
+    expose(&options.game_dir, &mut arguments);
+    expose(&options.proton.directory, &mut arguments);
+    expose(&prefix, &mut arguments);
+    expose(&options.mod_dir, &mut arguments);
+    if let Some(parent) = injector.parent() {
+        expose(parent, &mut arguments);
+    }
+
+    for (key, value) in [
+        (
+            "STEAM_COMPAT_CLIENT_INSTALL_PATH",
+            options.steam_root.to_string_lossy().to_string(),
+        ),
+        (
+            "STEAM_COMPAT_DATA_PATH",
+            prefix.to_string_lossy().to_string(),
+        ),
+        ("SteamAppId", app_id.clone()),
+        ("SteamGameId", app_id.clone()),
+        ("SteamAppID", app_id),
+        ("SteamClientLaunch", "1".to_string()),
+        ("SteamEnv", "1".to_string()),
+        ("PROTON_USE_WINED3D", "0".to_string()),
+        ("WINEDLLOVERRIDES", winedll_overrides()),
+    ] {
+        arguments.push(format!("--env={key}={value}"));
+    }
+
+    if options.enable_overlay {
+        let overlay = options
+            .steam_root
+            .join("ubuntu12_64")
+            .join("gameoverlayrenderer.so");
+        if overlay.is_file() {
+            arguments.push(format!("--env=LD_PRELOAD={}", overlay.display()));
+        }
+    }
+
+    arguments.push(FLATPAK_APP_ID.to_string());
+    arguments.push(helper.to_string_lossy().to_string());
+    arguments.push(options.proton.executable.to_string_lossy().to_string());
+    arguments.extend(proton_arguments(options, injector)?);
+    Ok(arguments)
+}
+
+fn build_flatpak_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
+    let helper = prepare_flatpak_helper(&flatpak_helper_path(injector))?;
+    let arguments = flatpak_arguments(options, injector, &helper)?;
+    let mut command = Command::new("flatpak");
+    command
+        .args(&arguments)
+        .current_dir(&options.game_dir);
+    Ok(command)
+}
+
+/// Stop the running Flatpak Steam client. The launcher starts it again inside
+/// the sandbox where the game will run.
+pub fn stop_flatpak_steam() {
+    let killed = Command::new("flatpak")
+        .args(["kill", FLATPAK_APP_ID])
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if !killed {
+        return;
+    }
+    for _ in 0..50 {
+        if !crate::detect::steam_running() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
 pub fn build_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
     if !options.proton.executable.is_file() {
         bail!(
@@ -195,35 +355,13 @@ pub fn build_command(options: &LaunchOptions, injector: &Path) -> Result<Command
     fs::create_dir_all(&prefix)
         .with_context(|| format!("could not create the Proton prefix at {}", prefix.display()))?;
 
-    let mut arguments = vec![
-        "run".to_string(),
-        injector.to_string_lossy().to_string(),
-        options.game_dir.to_string_lossy().to_string(),
-        options.mod_dir.to_string_lossy().to_string(),
-        "-rdevice".to_string(),
-        options.rendering.arg().to_string(),
-        "-nointro".to_string(),
-        "-64bit".to_string(),
-        // DirectStorage's Windows implementation is a common crash source
-        // under Proton. The game falls back to its normal loader.
-        "-nodstorage".to_string(),
-    ];
-
-    let extra = shell_words::split(options.extra_args.trim())
-        .context("the extra game arguments are not quoted correctly")?;
-    arguments.extend(extra);
-
-    let app_id = options.game.app_id().to_string();
-    let mut overrides = std::env::var("WINEDLLOVERRIDES").unwrap_or_default();
-    if !overrides
-        .split(';')
-        .any(|part| part.trim_start().starts_with("d3dcompiler_47"))
-    {
-        if !overrides.is_empty() && !overrides.ends_with(';') {
-            overrides.push(';');
-        }
-        overrides.push_str("d3dcompiler_47=n,b");
+    if options.flatpak {
+        return build_flatpak_command(options, injector);
     }
+
+    let arguments = proton_arguments(options, injector)?;
+    let app_id = options.game.app_id().to_string();
+    let overrides = winedll_overrides();
 
     let mut command = Command::new(&options.proton.executable);
     command
@@ -263,25 +401,16 @@ pub fn spawn(command: &mut Command) -> Result<Child> {
         .context("could not start Proton. Check the selected Proton installation.")
 }
 
-pub fn describe(options: &LaunchOptions, injector: &Path) -> String {
-    let mut parts = vec![
-        options.proton.executable.to_string_lossy().to_string(),
-        "run".to_string(),
-        injector.to_string_lossy().to_string(),
-        options.game_dir.to_string_lossy().to_string(),
-        options.mod_dir.to_string_lossy().to_string(),
-        "-rdevice".to_string(),
-        options.rendering.arg().to_string(),
-        "-nointro".to_string(),
-        "-64bit".to_string(),
-        // DirectStorage's Windows implementation is a common crash source
-        // under Proton. The game falls back to its normal loader.
-        "-nodstorage".to_string(),
-    ];
-    if let Ok(extra) = shell_words::split(options.extra_args.trim()) {
-        parts.extend(extra);
+pub fn describe(options: &LaunchOptions, injector: &Path) -> Result<String> {
+    if options.flatpak {
+        let helper = flatpak_helper_path(injector);
+        let mut parts = vec!["flatpak".to_string()];
+        parts.extend(flatpak_arguments(options, injector, &helper)?);
+        return Ok(shell_words::join(parts));
     }
-    shell_words::join(parts)
+    let mut parts = vec![options.proton.executable.to_string_lossy().to_string()];
+    parts.extend(proton_arguments(options, injector)?);
+    Ok(shell_words::join(parts))
 }
 
 /// Stop all Wine processes in the prefix. This is more reliable than killing
