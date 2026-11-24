@@ -1,0 +1,308 @@
+name: Release Multi-Format
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  APP_NAME: TruckersMP-Linux
+  BINARY_NAME: truckersmp-linux
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Determine version
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        run: |
+          CARGO_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$VERSION" != "$CARGO_VERSION" ]; then
+              echo "::error::Tag v$VERSION does not match the Cargo.toml version $CARGO_VERSION"
+              exit 1
+            fi
+          else
+            VERSION="$CARGO_VERSION"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building version $VERSION"
+
+  build-deb:
+    name: Build DEB package
+    needs: version
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config dpkg-dev patchelf file \
+            mingw-w64 \
+            libfontconfig1-dev libfreetype6-dev libgl1-mesa-dev libegl1-mesa-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libxinerama-dev librsvg2-bin
+
+      - name: Install cargo-deb
+        run: cargo install cargo-deb
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Create DEB package
+        run: cargo deb --no-build --no-strip
+
+      - name: Rename package
+        run: |
+          mkdir -p dist
+          DEB_FILE=$(find target/debian -name "*.deb" | head -1)
+          cp "$DEB_FILE" "dist/${{ env.APP_NAME }}-amd64.deb"
+
+      - name: Upload DEB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-package
+          path: dist/*.deb
+          if-no-files-found: error
+
+  build-rpm:
+    name: Build RPM package
+    needs: version
+    runs-on: ubuntu-22.04
+    container:
+      image: fedora:latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Install build dependencies
+        run: |
+          dnf install -y \
+            git tar gzip xz \
+            curl gcc gcc-c++ cmake pkg-config rpm-build \
+            mingw64-gcc python3 patchelf file wget which \
+            fontconfig-devel freetype-devel mesa-libGL-devel \
+            libxkbcommon-devel libxkbcommon-x11-devel wayland-devel \
+            libX11-devel libXcursor-devel libXi-devel \
+            libXrandr-devel libXinerama-devel
+
+      - uses: actions/checkout@v4
+
+      - name: Install cargo
+        run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+
+      - name: Source .cargo/env
+        run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Install cargo-generate-rpm
+        run: cargo install cargo-generate-rpm
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Generate RPM
+        run: cargo generate-rpm
+
+      - name: Rename package
+        run: |
+          mkdir -p dist
+          RPM_FILE=$(find target/generate-rpm -name "*.rpm" | head -1)
+          cp "$RPM_FILE" "dist/${{ env.APP_NAME }}-x86_64.rpm"
+
+      - name: Upload RPM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpm-package
+          path: dist/*.rpm
+          if-no-files-found: error
+
+  build-arch:
+    name: Build Arch package
+    needs: version
+    runs-on: ubuntu-22.04
+    container:
+      image: archlinux:latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm \
+            base-devel git rust cargo mingw-w64-gcc \
+            fontconfig freetype2 mesa libxkbcommon libxkbcommon-x11 wayland \
+            libx11 libxcursor libxi libxrandr libxinerama python \
+            zstd libarchive
+
+      - uses: actions/checkout@v4
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package with makepkg-style metadata
+        run: |
+          VERSION="${VERSION#v}"
+          PKGDIR=pkg
+          rm -rf "$PKGDIR"
+          mkdir -p \
+            "$PKGDIR/usr/bin" \
+            "$PKGDIR/usr/share/applications" \
+            "$PKGDIR/usr/share/icons/hicolor/256x256/apps"
+
+          install -Dm755 "target/release/$BINARY_NAME" \
+            "$PKGDIR/usr/bin/$BINARY_NAME"
+          install -Dm644 assets/truckersmp-linux.desktop \
+            "$PKGDIR/usr/share/applications/truckersmp-linux.desktop"
+          install -Dm644 assets/truckersmp-linux.png \
+            "$PKGDIR/usr/share/icons/hicolor/256x256/apps/truckersmp-linux.png"
+
+          SIZE="$(du -sb "$PKGDIR/usr" | cut -f1)"
+
+          cat > "$PKGDIR/.PKGINFO" <<EOF
+          pkgname = truckersmp-linux
+          pkgbase = truckersmp-linux
+          pkgver = ${VERSION}-1
+          pkgdesc = Native Linux launcher for TruckersMP (ETS2/ATS multiplayer)
+          arch = x86_64
+          size = ${SIZE}
+          license = MIT
+          depend = glibc
+          depend = fontconfig
+          depend = freetype2
+          depend = mesa
+          depend = libxkbcommon
+          depend = libxkbcommon-x11
+          depend = wayland
+          depend = libx11
+          depend = libxcursor
+          depend = libxi
+          depend = libxrandr
+          depend = libxinerama
+          depend = python
+          builddate = $(date +%s)
+          packager = GitHub Actions
+          EOF
+
+          mkdir -p dist
+          bsdtar --zstd -cf "dist/${{ env.APP_NAME }}-x86_64.pkg.tar.zst" \
+            -C "$PKGDIR" .PKGINFO usr
+
+      - name: Upload Arch artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: arch-package
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  build-appimage:
+    name: Build AppImage
+    needs: version
+    # Ubuntu 22.04 has an older glibc, so the AppImage runs on more distros.
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config patchelf file wget curl \
+            mingw-w64 \
+            libfontconfig1-dev libfreetype6-dev libgl1-mesa-dev libegl1-mesa-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libxinerama-dev librsvg2-bin libfuse2
+
+      - name: Build AppImage
+        run: |
+          chmod +x scripts/build-appimage.sh
+          ./scripts/build-appimage.sh
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: dist/*.AppImage
+          if-no-files-found: error
+
+  create-release:
+    name: Create GitHub Release
+    needs: [version, build-deb, build-rpm, build-arch, build-appimage]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Organize release files
+        run: |
+          mkdir -p release
+          find artifacts -type f \( -name "*.deb" -o -name "*.rpm" -o -name "*.pkg.tar.zst" -o -name "*.AppImage" \) -exec cp {} release/ \;
+          ls -lh release/
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          fail_on_unmatched_files: true
+          draft: false
+          generate_release_notes: true
+          body: |
+            ## Installation Instructions
+
+            **Recommended:** use the AppImage for maximum compatibility across all
+            distributions.
+
+            ### Debian/Ubuntu (.deb)
+            ```bash
+            sudo apt install ./${{ env.APP_NAME }}-amd64.deb
+            ```
+
+            ### Fedora/RHEL (.rpm)
+            ```bash
+            sudo dnf install ./${{ env.APP_NAME }}-x86_64.rpm
+            ```
+
+            ### Arch Linux (.pkg.tar.zst)
+            ```bash
+            sudo pacman -U ${{ env.APP_NAME }}-x86_64.pkg.tar.zst
+            ```
+
+            ### Universal Linux (AppImage)
+            ```bash
+            chmod +x ${{ env.APP_NAME }}-x86_64.AppImage
+            ./${{ env.APP_NAME }}-x86_64.AppImage
+            ```
+
+            ### Requirements
+
+            Steam (native or Flatpak) with the **Windows** build of ETS2 and/or
+            ATS installed, a Proton installation (9.0 or 8.0 recommended), and
+            `python3` (used by Proton's launcher script).
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

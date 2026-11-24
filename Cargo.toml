@@ -31,3 +31,46 @@ slint-build = "1.19"
 [profile.release]
 lto = "thin"
 strip = true
+
+[package.metadata.deb]
+maintainer = "Marco Rodriguez <marco@invrs.dev>"
+copyright = "2026, Marco Rodriguez"
+section = "games"
+priority = "optional"
+license-file = ["LICENSE", "0"]
+extended-description = "A native Linux launcher for TruckersMP, the multiplayer mod for Euro Truck Simulator 2 and American Truck Simulator."
+# Slint's winit backend loads wayland/xkbcommon and the GL stack at runtime, so
+# dpkg-shlibdeps cannot detect them from the ELF headers alone.
+depends = "$auto, libfontconfig1, libfreetype6, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libx11-6, libxcursor1, libxi6, libxrandr2, libxinerama1, python3"
+assets = [
+    ["target/release/truckersmp-linux", "usr/bin/", "755"],
+    ["assets/truckersmp-linux.desktop", "usr/share/applications/", "644"],
+    ["assets/truckersmp-linux.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "truckersmp-linux"
+release = "1"
+license = "MIT"
+summary = "Native Linux launcher for TruckersMP"
+assets = [
+    { source = "target/release/truckersmp-linux", dest = "/usr/bin/truckersmp-linux", mode = "755" },
+    { source = "assets/truckersmp-linux.desktop", dest = "/usr/share/applications/truckersmp-linux.desktop", mode = "644" },
+    { source = "assets/truckersmp-linux.png", dest = "/usr/share/icons/hicolor/256x256/apps/truckersmp-linux.png", mode = "644" },
+]
+
+[package.metadata.generate-rpm.requires]
+fontconfig = "*"
+freetype = "*"
+mesa-libGL = "*"
+mesa-libEGL = "*"
+libxkbcommon = "*"
+libxkbcommon-x11 = "*"
+libwayland-client = "*"
+libwayland-egl = "*"
+libX11 = "*"
+libXcursor = "*"
+libXi = "*"
+libXrandr = "*"
+libXinerama = "*"
+python3 = "*"
