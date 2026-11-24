@@ -1,0 +1,63 @@
+// Log: the session activity, also written to launcher.log on disk.
+import { Theme } from "../theme.slint";
+import { GhostButton, Panel } from "../widgets.slint";
+
+export component LogsPage inherits VerticalLayout {
+    in property <string> activity: "";
+
+    callback clear-log();
+
+    padding: 26px;
+    cross-axis-alignment: stretch;
+    spacing: 14px;
+
+    HorizontalLayout {
+        spacing: 10px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            cross-axis-alignment: stretch;
+            spacing: 2px;
+            Text {
+                text: "Log";
+                color: Theme.text;
+                font-size: 20px;
+                font-weight: 600;
+            }
+            Text {
+                text: "What the launcher did this session. The same lines are saved to launcher.log for troubleshooting.";
+                color: Theme.muted;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        GhostButton {
+            label: "Clear";
+            clicked => { root.clear-log(); }
+        }
+    }
+
+    Panel {
+        vertical-stretch: 1;
+        background: #171717;
+
+        Flickable {
+            content-width: self.width;
+            content-height: full-log.preferred-height + 32px;
+            content-y: max(0px, self.content-height - self.height);
+            interactive: false;
+
+            full-log := Text {
+                x: 16px;
+                y: 14px;
+                width: parent.width - 32px;
+                text: root.activity;
+                color: #c3c3c3;
+                font-family: "JetBrainsMono Nerd Font Mono";
+                font-size: 10px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    println!("cargo:rerun-if-changed=ui/app.slint");
+    println!("cargo:rerun-if-changed=ui");
     println!("cargo:rerun-if-changed=injector/inject.c");
     println!("cargo:rerun-if-env-changed=MINGW_CC");
     println!("cargo:rerun-if-env-changed=TMP_INJECTOR_EXE");

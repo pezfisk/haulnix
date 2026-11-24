@@ -265,7 +265,12 @@ src/
   tmp.rs       TruckersMP API, file manifest, MD5 downloads
   launch.rs    Proton command, injector, wineserver handling
   config.rs    XDG paths and JSON settings
-ui/app.slint   declarative UI
+ui/
+  app.slint    window shell, rail, game switch and page routing
+  theme.slint  shared colour tokens
+  types.slint  ServerInfo and ProtonInfo structures
+  widgets.slint  buttons, panels, status rows, server rows and toggles
+  pages/       home, servers, settings and log pages
 injector/      tiny Windows DLL injector (C, MinGW)
 ```
 

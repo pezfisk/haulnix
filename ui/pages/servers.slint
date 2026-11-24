@@ -1,0 +1,183 @@
+// Servers: the full TruckersMP board, with per-game filtering.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { ServerInfo } from "../types.slint";
+import { GhostButton, Panel, Segment, ServerRow } from "../widgets.slint";
+
+export component ServersPage inherits VerticalLayout {
+    in property <[ServerInfo]> servers: [];
+    in property <int> server-filter: 0;
+    in property <int> online-servers: 0;
+    in property <int> online-ets2: 0;
+    in property <int> online-ats: 0;
+
+    callback filter-selected(int);
+    callback servers-refresh();
+
+    padding: 26px;
+    cross-axis-alignment: stretch;
+    spacing: 14px;
+
+    HorizontalLayout {
+        spacing: 10px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            cross-axis-alignment: stretch;
+            spacing: 2px;
+            Text {
+                text: "Servers";
+                color: Theme.text;
+                font-size: 20px;
+                font-weight: 600;
+            }
+            Text {
+                text: "Browse who is online. You choose a server inside the game; the launcher cannot join one for you.";
+                color: Theme.muted;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        Rectangle {
+            height: 32px;
+            border-radius: 4px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            HorizontalLayout {
+                padding: 2px;
+                Segment {
+                    label: "All";
+                    selected: root.server-filter == 0;
+                    clicked => { root.filter-selected(0); }
+                }
+                Segment {
+                    label: "ETS2";
+                    selected: root.server-filter == 1;
+                    clicked => { root.filter-selected(1); }
+                }
+                Segment {
+                    label: "ATS";
+                    selected: root.server-filter == 2;
+                    clicked => { root.filter-selected(2); }
+                }
+            }
+        }
+
+        GhostButton {
+            label: "Refresh";
+            clicked => { root.servers-refresh(); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 14px;
+        height: 22px;
+
+        Text {
+            text: root.online-servers + " servers online";
+            color: Theme.success;
+            font-size: 11px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 1px;
+            background: Theme.border;
+        }
+        Text {
+            text: "ETS2 " + root.online-ets2 + " players";
+            color: Theme.info;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: "ATS " + root.online-ats + " players";
+            color: Theme.accent;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+    }
+
+    Panel {
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            padding: 8px;
+            spacing: 0px;
+
+            HorizontalLayout {
+                height: 30px;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 12px;
+                Text {
+                    text: "Server";
+                    color: Theme.faint;
+                    font-size: 10px;
+                    font-weight: 600;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "Game";
+                    color: Theme.faint;
+                    font-size: 10px;
+                    font-weight: 600;
+                    width: 54px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "Capacity";
+                    color: Theme.faint;
+                    font-size: 10px;
+                    font-weight: 600;
+                    width: 120px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "Players";
+                    color: Theme.faint;
+                    font-size: 10px;
+                    font-weight: 600;
+                    width: 92px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "Queue";
+                    color: Theme.faint;
+                    font-size: 10px;
+                    font-weight: 600;
+                    width: 56px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+
+            if root.servers.length == 0 : Text {
+                text: "No server data yet. Press Refresh to query the TruckersMP API.";
+                color: Theme.faint;
+                font-size: 11px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                height: 180px;
+            }
+
+            ScrollView {
+                VerticalLayout {
+                    for s in root.servers : ServerRow {
+                        info: s;
+                        visible: root.server-filter == 0
+                            || (root.server-filter == 1 && s.game == "ETS2")
+                            || (root.server-filter == 2 && s.game == "ATS");
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+// Data structures shared between the Rust bridge and the UI.
+
+export struct ServerInfo {
+    name: string,
+    game: string,
+    players-label: string,
+    queue-label: string,
+    queue: int,
+    players: int,
+    maxplayers: int,
+    online: bool,
+    detail: string,
+}
+
+export struct ProtonInfo {
+    name: string,
+    detail: string,
+    recommended: bool,
+}

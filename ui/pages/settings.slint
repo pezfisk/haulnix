@@ -1,0 +1,368 @@
+// Settings: paths, Proton runtime, rendering, launch options and client files.
+import { ScrollView, AboutSlint } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { ProtonInfo } from "../types.slint";
+import { GhostButton, Panel, ProtonRow, Segment, Toggle } from "../widgets.slint";
+
+component SectionHeader inherits VerticalLayout {
+    in property <string> title: "";
+    in property <string> description: "";
+
+    cross-axis-alignment: stretch;
+    spacing: 4px;
+    Text {
+        text: root.title;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 600;
+    }
+    Text {
+        text: root.description;
+        color: Theme.muted;
+        font-size: 11px;
+        wrap: word-wrap;
+    }
+}
+
+component Field inherits VerticalLayout {
+    in property <string> label: "";
+    in property <string> hint: "";
+    in-out property <string> value: "";
+
+    cross-axis-alignment: stretch;
+    spacing: 6px;
+
+    Text {
+        text: root.label;
+        color: Theme.muted;
+        font-size: 11px;
+        font-weight: 600;
+    }
+    Rectangle {
+        height: 36px;
+        border-radius: 4px;
+        background: Theme.input;
+        border-width: 1px;
+        border-color: Theme.border;
+        TextInput {
+            x: 10px;
+            width: parent.width - 20px;
+            height: parent.height;
+            text <=> root.value;
+            color: Theme.text;
+            font-family: "JetBrainsMono Nerd Font Mono";
+            font-size: 11px;
+            single-line: true;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        visible: root.hint != "";
+        text: root.hint;
+        color: Theme.faint;
+        font-size: 9px;
+        wrap: word-wrap;
+    }
+}
+
+export component SettingsPage inherits ScrollView {
+    content-width: self.width;
+    in property <string> game-name: "";
+    in property <[ProtonInfo]> protons: [];
+    in property <int> proton-index: -1;
+    in property <int> rendering-index: 0;
+    in-out property <bool> overlay-enabled: false;
+    in-out property <string> settings-game-path: "";
+    in-out property <string> settings-prefix: "";
+    in-out property <string> settings-mod-dir: "";
+    in-out property <string> settings-extra-args: "";
+    in property <string> effective-prefix: "";
+    in property <string> effective-mod-dir: "";
+    in property <string> data-dir: "";
+    in property <string> log-path: "";
+
+    callback proton-selected(int);
+    callback rendering-selected(int);
+    callback overlay-toggled(bool);
+    callback save-settings();
+    callback detect-paths();
+    callback reset-paths();
+    callback open-url(string);
+
+    VerticalLayout {
+        width: root.width;
+        cross-axis-alignment: stretch;
+        padding: 26px;
+        spacing: 14px;
+
+        VerticalLayout {
+            spacing: 2px;
+            Text {
+                text: "Settings";
+                color: Theme.text;
+                font-size: 20px;
+                font-weight: 600;
+            }
+            Text {
+                text: "Paths, Proton and launch options. Changes apply to the next launch.";
+                color: Theme.muted;
+                font-size: 11px;
+            }
+        }
+
+        Panel {
+            width: root.width - 60px;
+            VerticalLayout {
+                cross-axis-alignment: stretch;
+                padding: 16px;
+                spacing: 12px;
+
+                SectionHeader {
+                    title: "Game installation";
+                    description: "The Windows build of " + root.game-name + " must be present. Enable Steam Play/Proton for the game in Steam once if the game path is empty.";
+                }
+
+                Field {
+                    label: "Game directory";
+                    value <=> root.settings-game-path;
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    GhostButton {
+                        label: "Detect automatically";
+                        clicked => { root.detect-paths(); }
+                    }
+                    GhostButton {
+                        label: "Reset overrides";
+                        clicked => { root.reset-paths(); }
+                    }
+                }
+            }
+        }
+
+        Panel {
+            width: root.width - 60px;
+            VerticalLayout {
+                cross-axis-alignment: stretch;
+                padding: 16px;
+                spacing: 11px;
+
+                SectionHeader {
+                    title: "Proton runtime";
+                    description: "Proton is the compatibility layer from Steam. Proton 9 or 8 is the safest choice; Proton 11 currently has known IPC problems outside Steam.";
+                }
+
+                if root.protons.length == 0 : Text {
+                    text: "No Proton installations were found. Install one from Steam → Compatibility → Proton 9.0.";
+                    color: Theme.warning;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+
+                Rectangle {
+                    visible: root.protons.length > 0;
+                    height: 176px;
+                    border-radius: 4px;
+                    background: Theme.input;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 4px;
+                            cross-axis-alignment: stretch;
+                            for p[index] in root.protons : ProtonRow {
+                                name: p.name;
+                                detail: p.detail;
+                                selected: root.proton-index == index;
+                                recommended: p.recommended;
+                                clicked => { root.proton-selected(index); }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: "Rendering back end";
+                    color: Theme.muted;
+                    font-size: 11px;
+                    font-weight: 600;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        height: 34px;
+                        border-radius: 4px;
+                        background: Theme.input;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        HorizontalLayout {
+                            padding: 2px;
+                            Segment {
+                                label: "Direct3D 11 (recommended)";
+                                selected: root.rendering-index == 1;
+                                clicked => { root.rendering-selected(1); }
+                            }
+                            Segment {
+                                label: "OpenGL";
+                                selected: root.rendering-index == 0;
+                                clicked => { root.rendering-selected(0); }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    visible: root.rendering-index == 0;
+                    text: "OpenGL can fail with the current TruckersMP client. Direct3D 11 is recommended; the launcher installs the required native shader compiler automatically.";
+                    color: Theme.warning;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        Panel {
+            width: root.width - 60px;
+            VerticalLayout {
+                cross-axis-alignment: stretch;
+                padding: 16px;
+                spacing: 12px;
+
+                SectionHeader {
+                    title: "Launch options";
+                    description: "Advanced overrides for the Proton prefix and the game command line.";
+                }
+
+                Field {
+                    label: "Proton prefix (folder containing pfx)";
+                    hint: "Leave empty to use the game's Steam prefix when available, otherwise a dedicated prefix is created.";
+                    value <=> root.settings-prefix;
+                }
+                Text {
+                    text: "Effective: " + root.effective-prefix;
+                    color: Theme.faint;
+                    font-family: "JetBrainsMono Nerd Font Mono";
+                    font-size: 9px;
+                    overflow: elide;
+                }
+
+                Field {
+                    label: "Extra game arguments";
+                    value <=> root.settings-extra-args;
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: "Try Steam overlay"; color: Theme.text; font-size: 12px; font-weight: 500; }
+                        Text { text: "Experimental; may be ignored outside Steam."; color: Theme.faint; font-size: 10px; }
+                    }
+                    Toggle {
+                        checked: root.overlay-enabled;
+                        toggled(v) => { root.overlay-toggled(v); }
+                    }
+                }
+            }
+        }
+
+        Panel {
+            width: root.width - 60px;
+            VerticalLayout {
+                cross-axis-alignment: stretch;
+                padding: 16px;
+                spacing: 12px;
+
+                SectionHeader {
+                    title: "Client files";
+                    description: "Where the downloaded TruckersMP client is stored. Leave empty for the launcher data directory.";
+                }
+
+                Field {
+                    label: "Client directory";
+                    value <=> root.settings-mod-dir;
+                }
+                Text {
+                    text: "Effective: " + root.effective-mod-dir;
+                    color: Theme.faint;
+                    font-family: "JetBrainsMono Nerd Font Mono";
+                    font-size: 9px;
+                    overflow: elide;
+                }
+            }
+        }
+
+        Panel {
+            width: root.width - 60px;
+            VerticalLayout {
+                cross-axis-alignment: stretch;
+                padding: 16px;
+                spacing: 9px;
+
+                SectionHeader {
+                    title: "About";
+                    description: "TruckersMP login and server selection happen inside the game. This launcher installs the official client files, starts the Windows game through Proton and injects the TruckersMP core DLL.";
+                }
+                Text {
+                    text: "Data: " + root.data-dir;
+                    color: Theme.faint;
+                    font-family: "JetBrainsMono Nerd Font Mono";
+                    font-size: 9px;
+                    overflow: elide;
+                }
+                Text {
+                    text: "Log: " + root.log-path;
+                    color: Theme.faint;
+                    font-family: "JetBrainsMono Nerd Font Mono";
+                    font-size: 9px;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    GhostButton {
+                        label: "truckersmp.com";
+                        clicked => { root.open-url("https://truckersmp.com"); }
+                    }
+                }
+            }
+        }
+
+        Panel {
+            AboutSlint {}
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: "Saved settings apply the next time you press Play.";
+                color: Theme.faint;
+                font-size: 10px;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            GhostButton {
+                label: "Reset overrides";
+                clicked => { root.reset-paths(); }
+            }
+            Rectangle {
+                height: 34px;
+                width: 128px;
+                border-radius: 4px;
+                background: save-touch.has-hover ? Theme.accent-soft : Theme.accent;
+                save-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.save-settings(); }
+                }
+                Text {
+                    text: "Save settings";
+                    color: Theme.on-accent;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

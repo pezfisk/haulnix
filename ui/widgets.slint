@@ -1,0 +1,458 @@
+// Reusable pieces of the launcher shell. The visual language is intentionally
+// close to the classic TruckersMP launcher: flat dark panels, thin borders,
+// orange as the only loud colour.
+import { Theme } from "theme.slint";
+import { ServerInfo } from "types.slint";
+
+export component NavItem inherits Rectangle {
+    in property <string> glyph: "";
+    in property <string> label: "";
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 46px;
+    border-radius: 4px;
+    background: root.active ? Theme.surface-2 : (nav-touch.has-hover ? #1d1d1d : transparent);
+    animate background { duration: 120ms; }
+
+    Rectangle {
+        visible: root.active;
+        x: 0;
+        y: 10px;
+        width: 3px;
+        height: parent.height - 20px;
+        border-radius: 1px;
+        background: Theme.accent;
+    }
+
+    HorizontalLayout {
+        padding-left: 15px;
+        padding-right: 10px;
+        spacing: 12px;
+        Text {
+            text: root.glyph;
+            width: 18px;
+            color: root.active ? Theme.accent : Theme.faint;
+            font-size: 15px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.label;
+            color: root.active ? Theme.text : Theme.muted;
+            font-weight: root.active ? 600 : 500;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+
+    nav-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Flat bordered container. Children are expected to bring their own padding.
+export component Panel inherits Rectangle {
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 6px;
+    @children
+}
+
+// The large orange action at the top of Home.
+export component LaunchButton inherits Rectangle {
+    in property <string> label: "";
+    in property <string> subtitle: "";
+    in property <bool> active: true;
+    callback clicked();
+
+    height: 94px;
+    border-radius: 6px;
+    background: !root.active
+        ? #2a2a2a
+        : (launch-touch.has-hover
+            ? @linear-gradient(180deg, #f3a24f 0%, #e98a2e 100%)
+            : @linear-gradient(180deg, #ed9a3f 0%, #dc7f22 100%));
+    border-width: 1px;
+    border-color: root.active ? #f0b26a : #3c3c3c;
+    drop-shadow-color: #00000066;
+    drop-shadow-blur: root.active ? 12px : 0px;
+    drop-shadow-offset-y: 4px;
+    animate background { duration: 120ms; }
+
+    launch-touch := TouchArea {
+        enabled: root.active;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        cross-axis-alignment: center;
+        spacing: 4px;
+        Text {
+            text: root.label;
+            color: root.active ? #ffffff : Theme.faint;
+            font-size: 21px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.subtitle;
+            color: root.active ? #ffffffb8 : Theme.faint;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component GhostButton inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> active: true;
+    callback clicked();
+
+    height: 30px;
+    width: ghost-label.preferred-width + 24px;
+    border-radius: 4px;
+    background: ghost-touch.has-hover ? Theme.surface-2 : transparent;
+    border-width: 1px;
+    border-color: ghost-touch.has-hover ? Theme.border-strong : Theme.border;
+
+    ghost-touch := TouchArea {
+        enabled: root.active;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    ghost-label := Text {
+        text: root.label;
+        color: root.active ? (ghost-touch.has-hover ? Theme.text : Theme.muted) : Theme.faint;
+        font-size: 11px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Segment inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> selected: false;
+    callback clicked();
+
+    height: 30px;
+    width: segment-label.preferred-width + 26px;
+    border-radius: 4px;
+    background: root.selected ? Theme.accent : (segment-touch.has-hover ? Theme.surface-2 : transparent);
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : transparent;
+    animate background { duration: 100ms; }
+
+    segment-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    segment-label := Text {
+        text: root.label;
+        color: root.selected ? Theme.on-accent : Theme.muted;
+        font-size: 11px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Compact label/value row used under the launch button.
+export component StatusRow inherits Rectangle {
+    in property <string> label: "";
+    in property <string> value: "";
+    in property <color> tone: Theme.text;
+
+    height: 28px;
+    background: transparent;
+
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: root.label;
+            width: 132px;
+            color: Theme.muted;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.value;
+            horizontal-stretch: 1;
+            color: root.tone;
+            font-size: 12px;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// Server row for the Home status panel.
+export component ServerLine inherits Rectangle {
+    in property <ServerInfo> info;
+
+    height: 47px;
+    background: line-touch.has-hover ? #1f1f1f : transparent;
+
+    line-touch := TouchArea { }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: #2b2b2b;
+    }
+
+    HorizontalLayout {
+        padding-left: 2px;
+        padding-right: 2px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 7px;
+                height: 7px;
+                border-radius: 4px;
+                background: root.info.online ? Theme.success : Theme.faint;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            Text {
+                text: root.info.name;
+                color: Theme.text;
+                font-size: 12px;
+                font-weight: 500;
+                overflow: elide;
+            }
+            Text {
+                text: root.info.detail;
+                color: Theme.faint;
+                font-size: 10px;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            width: 92px;
+            alignment: center;
+            spacing: 1px;
+            Text {
+                text: root.info.online ? "Online" : "Offline";
+                color: root.info.online ? Theme.success : Theme.faint;
+                font-size: 10px;
+                font-weight: 600;
+                horizontal-alignment: right;
+            }
+            Text {
+                text: root.info.players + " players";
+                color: Theme.muted;
+                font-size: 10px;
+                horizontal-alignment: right;
+            }
+        }
+    }
+}
+
+// Full row for the Servers page.
+export component ServerRow inherits Rectangle {
+    in property <ServerInfo> info;
+
+    height: 54px;
+    background: row-touch.has-hover ? #1f1f1f : transparent;
+
+    row-touch := TouchArea { }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: #2b2b2b;
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 7px;
+                height: 7px;
+                border-radius: 4px;
+                background: root.info.online ? Theme.success : Theme.faint;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.info.name;
+                color: Theme.text;
+                font-size: 13px;
+                font-weight: 500;
+                overflow: elide;
+            }
+            Text {
+                text: root.info.detail;
+                color: Theme.faint;
+                font-size: 10px;
+                overflow: elide;
+            }
+        }
+
+        Text {
+            text: root.info.game;
+            color: root.info.game == "ETS2" ? Theme.info : Theme.accent;
+            font-size: 10px;
+            font-weight: 700;
+            width: 54px;
+            horizontal-alignment: center;
+        }
+
+        Rectangle {
+            width: 120px;
+            height: 5px;
+            border-radius: 3px;
+            background: #1b1b1b;
+            clip: true;
+            Rectangle {
+                width: root.info.maxplayers > 0 ? parent.width * root.info.players / root.info.maxplayers : 0px;
+                height: parent.height;
+                border-radius: 3px;
+                background: root.info.players * 100 >= root.info.maxplayers * 95 ? Theme.danger
+                    : root.info.players * 100 >= root.info.maxplayers * 80 ? Theme.warning
+                    : Theme.success;
+            }
+        }
+
+        Text {
+            text: root.info.players-label;
+            color: Theme.text;
+            font-size: 11px;
+            font-weight: 500;
+            width: 92px;
+            horizontal-alignment: right;
+        }
+
+        Text {
+            visible: root.info.queue > 0;
+            text: root.info.queue-label;
+            color: Theme.warning;
+            font-size: 10px;
+            font-weight: 600;
+            width: 56px;
+            horizontal-alignment: right;
+        }
+    }
+}
+
+export component ProtonRow inherits Rectangle {
+    in property <string> name: "";
+    in property <string> detail: "";
+    in property <bool> selected: false;
+    in property <bool> recommended: false;
+    callback clicked();
+
+    height: 44px;
+    border-radius: 4px;
+    background: root.selected ? #322618 : (proton-touch.has-hover ? #202020 : transparent);
+
+    proton-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: root.selected ? Theme.accent : Theme.border-strong;
+                background: root.selected ? Theme.accent : transparent;
+                Text {
+                    visible: root.selected;
+                    text: "✓";
+                    color: Theme.on-accent;
+                    font-size: 10px;
+                    font-weight: 900;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            Text {
+                text: root.name;
+                color: Theme.text;
+                font-size: 12px;
+                font-weight: 500;
+                overflow: elide;
+            }
+            Text {
+                text: root.detail;
+                color: Theme.faint;
+                font-size: 9px;
+                overflow: elide;
+            }
+        }
+
+        Text {
+            visible: root.recommended;
+            text: "Recommended";
+            color: Theme.success;
+            font-size: 9px;
+            font-weight: 600;
+        }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+
+    width: 38px;
+    height: 22px;
+    border-radius: 11px;
+    background: root.checked ? Theme.accent : #3a3a3a;
+    animate background { duration: 120ms; }
+
+    Rectangle {
+        x: root.checked ? parent.width - 18px : 2px;
+        y: 2px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: root.checked ? Theme.on-accent : #8a8a8a;
+        animate x { duration: 120ms; }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
