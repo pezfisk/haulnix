@@ -50,7 +50,7 @@ component Field inherits VerticalLayout {
             height: parent.height;
             text <=> root.value;
             color: Theme.text;
-            font-family: "JetBrainsMono Nerd Font Mono";
+            font-family: Theme.font-mono;
             font-size: 11px;
             single-line: true;
             vertical-alignment: center;
@@ -241,7 +241,7 @@ export component SettingsPage inherits ScrollView {
                 Text {
                     text: "Effective: " + root.effective-prefix;
                     color: Theme.faint;
-                    font-family: "JetBrainsMono Nerd Font Mono";
+                    font-family: Theme.font-mono;
                     font-size: 9px;
                     overflow: elide;
                 }
@@ -286,7 +286,7 @@ export component SettingsPage inherits ScrollView {
                 Text {
                     text: "Effective: " + root.effective-mod-dir;
                     color: Theme.faint;
-                    font-family: "JetBrainsMono Nerd Font Mono";
+                    font-family: Theme.font-mono;
                     font-size: 9px;
                     overflow: elide;
                 }
@@ -307,14 +307,14 @@ export component SettingsPage inherits ScrollView {
                 Text {
                     text: "Data: " + root.data-dir;
                     color: Theme.faint;
-                    font-family: "JetBrainsMono Nerd Font Mono";
+                    font-family: Theme.font-mono;
                     font-size: 9px;
                     overflow: elide;
                 }
                 Text {
                     text: "Log: " + root.log-path;
                     color: Theme.faint;
-                    font-family: "JetBrainsMono Nerd Font Mono";
+                    font-family: Theme.font-mono;
                     font-size: 9px;
                     overflow: elide;
                 }

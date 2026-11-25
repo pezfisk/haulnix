@@ -14,7 +14,7 @@ export component AppWindow inherits Window {
     width: 1180px;
     height: 790px;
     background: Theme.bg;
-    default-font-family: "Inter";
+    default-font-family: Theme.font-sans;
     default-font-size: 13px;
 
     in property <int> page: 0;
@@ -151,7 +151,7 @@ export component AppWindow inherits Window {
                 Text {
                     text: root.app-version;
                     color: Theme.faint;
-                    font-family: "JetBrainsMono Nerd Font Mono";
+                    font-family: Theme.font-mono;
                     font-size: 9px;
                 }
             }

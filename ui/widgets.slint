@@ -12,7 +12,7 @@ export component NavItem inherits Rectangle {
 
     height: 46px;
     border-radius: 4px;
-    background: root.active ? Theme.surface-2 : (nav-touch.has-hover ? #1d1d1d : transparent);
+    background: root.active ? Theme.surface-2 : (nav-touch.has-hover ? Theme.nav-hover : transparent);
     animate background { duration: 120ms; }
 
     Rectangle {
@@ -71,13 +71,13 @@ export component LaunchButton inherits Rectangle {
     height: 94px;
     border-radius: 6px;
     background: !root.active
-        ? #2a2a2a
+        ? Theme.launch-inactive
         : (launch-touch.has-hover
-            ? @linear-gradient(180deg, #f3a24f 0%, #e98a2e 100%)
-            : @linear-gradient(180deg, #ed9a3f 0%, #dc7f22 100%));
+            ? @linear-gradient(180deg, Theme.accent-soft 0%, Theme.accent 100%)
+            : @linear-gradient(180deg, Theme.launch-gradient-top 0%, Theme.launch-gradient-bottom 100%));
     border-width: 1px;
-    border-color: root.active ? #f0b26a : #3c3c3c;
-    drop-shadow-color: #00000066;
+    border-color: root.active ? Theme.launch-border : Theme.inactive-border;
+    drop-shadow-color: Theme.shadow;
     drop-shadow-blur: root.active ? 12px : 0px;
     drop-shadow-offset-y: 4px;
     animate background { duration: 120ms; }
@@ -94,14 +94,14 @@ export component LaunchButton inherits Rectangle {
         spacing: 4px;
         Text {
             text: root.label;
-            color: root.active ? #ffffff : Theme.faint;
+            color: root.active ? Theme.launch-text : Theme.faint;
             font-size: 21px;
             font-weight: 600;
             horizontal-alignment: center;
         }
         Text {
             text: root.subtitle;
-            color: root.active ? #ffffffb8 : Theme.faint;
+            color: root.active ? Theme.launch-text-muted : Theme.faint;
             font-size: 12px;
             horizontal-alignment: center;
         }
@@ -199,13 +199,13 @@ export component ServerLine inherits Rectangle {
     in property <ServerInfo> info;
 
     height: 47px;
-    background: line-touch.has-hover ? #1f1f1f : transparent;
+    background: line-touch.has-hover ? Theme.row-hover : transparent;
 
     line-touch := TouchArea { }
     Rectangle {
         y: parent.height - 1px;
         height: 1px;
-        background: #2b2b2b;
+        background: Theme.separator;
     }
 
     HorizontalLayout {
@@ -268,13 +268,13 @@ export component ServerRow inherits Rectangle {
     in property <ServerInfo> info;
 
     height: 54px;
-    background: row-touch.has-hover ? #1f1f1f : transparent;
+    background: row-touch.has-hover ? Theme.row-hover : transparent;
 
     row-touch := TouchArea { }
     Rectangle {
         y: parent.height - 1px;
         height: 1px;
-        background: #2b2b2b;
+        background: Theme.separator;
     }
 
     HorizontalLayout {
@@ -324,7 +324,7 @@ export component ServerRow inherits Rectangle {
             width: 120px;
             height: 5px;
             border-radius: 3px;
-            background: #1b1b1b;
+            background: Theme.track;
             clip: true;
             Rectangle {
                 width: root.info.maxplayers > 0 ? parent.width * root.info.players / root.info.maxplayers : 0px;
@@ -366,7 +366,7 @@ export component ProtonRow inherits Rectangle {
 
     height: 44px;
     border-radius: 4px;
-    background: root.selected ? #322618 : (proton-touch.has-hover ? #202020 : transparent);
+    background: root.selected ? Theme.proton-selected : (proton-touch.has-hover ? Theme.option-hover : transparent);
 
     proton-touch := TouchArea {
         mouse-cursor: pointer;
@@ -435,7 +435,7 @@ export component Toggle inherits Rectangle {
     width: 38px;
     height: 22px;
     border-radius: 11px;
-    background: root.checked ? Theme.accent : #3a3a3a;
+    background: root.checked ? Theme.accent : Theme.toggle-off;
     animate background { duration: 120ms; }
 
     Rectangle {
@@ -444,7 +444,7 @@ export component Toggle inherits Rectangle {
         width: 18px;
         height: 18px;
         border-radius: 9px;
-        background: root.checked ? Theme.on-accent : #8a8a8a;
+        background: root.checked ? Theme.on-accent : Theme.toggle-thumb;
         animate x { duration: 120ms; }
     }
 

@@ -40,7 +40,7 @@ export component LogsPage inherits VerticalLayout {
 
     Panel {
         vertical-stretch: 1;
-        background: #171717;
+        background: Theme.log-panel;
 
         Flickable {
             content-width: self.width;
@@ -53,8 +53,8 @@ export component LogsPage inherits VerticalLayout {
                 y: 14px;
                 width: parent.width - 32px;
                 text: root.activity;
-                color: #c3c3c3;
-                font-family: "JetBrainsMono Nerd Font Mono";
+                color: Theme.log-text;
+                font-family: Theme.font-mono;
                 font-size: 10px;
                 wrap: word-wrap;
             }
