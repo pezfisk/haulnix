@@ -1,7 +1,7 @@
 // Application shell: window, left rail, game switch and page routing.
 // No in-app logo; the window icon is the only branding at the top.
 import { Theme } from "theme.slint";
-import { ServerInfo, ProtonInfo } from "types.slint";
+import { GameKind, ServerInfo, ProtonInfo } from "types.slint";
 import { NavItem, Segment } from "widgets.slint";
 import { HomePage } from "pages/home.slint";
 import { ServersPage } from "pages/servers.slint";
@@ -19,17 +19,22 @@ export component AppWindow inherits Window {
 
     in property <int> page: 0;
     in property <string> app-version: "v0.1.0 · unofficial";
-    in property <string> game: "ets2";
+    in property <GameKind> game: GameKind.ets2;
     in property <string> game-short: "ETS2";
     in property <string> game-name: "Euro Truck Simulator 2";
     in property <bool> game-ready: false;
     in property <string> proton-name: "Not detected";
+    in property <bool> proton-found: false;
     in property <string> effective-prefix: "";
     in property <string> client-version: "—";
     in property <string> supported-version: "—";
+    in property <bool> version-known: false;
     in property <string> mod-state: "Unknown";
     in property <bool> mod-ready: false;
+    in property <bool> mod-up-to-date: false;
+    in property <bool> mod-checking: false;
     in property <string> primary-label: "Install & Play";
+    in property <bool> play-ready: false;
     in property <bool> primary-enabled: false;
     in property <string> status-line: "Ready";
     in property <float> progress: -1;
@@ -61,7 +66,7 @@ export component AppWindow inherits Window {
     callback refresh-clicked();
     callback servers-refresh();
     callback page-selected(int);
-    callback game-selected(string);
+    callback game-selected(GameKind);
     callback filter-selected(int);
     callback proton-selected(int);
     callback rendering-selected(int);
@@ -102,14 +107,14 @@ export component AppWindow inherits Window {
                         Segment {
                             width: 82px;
                             label: "ETS2";
-                            selected: root.game == "ets2";
-                            clicked => { root.game-selected("ets2"); }
+                            selected: root.game == GameKind.ets2;
+                            clicked => { root.game-selected(GameKind.ets2); }
                         }
                         Segment {
                             width: 82px;
                             label: "ATS";
-                            selected: root.game == "ats";
-                            clicked => { root.game-selected("ats"); }
+                            selected: root.game == GameKind.ats;
+                            clicked => { root.game-selected(GameKind.ats); }
                         }
                     }
                 }
@@ -179,8 +184,13 @@ export component AppWindow inherits Window {
                     supported-version: root.supported-version;
                     mod-state: root.mod-state;
                     mod-ready: root.mod-ready;
+                    mod-up-to-date: root.mod-up-to-date;
+                    mod-checking: root.mod-checking;
                     primary-label: root.primary-label;
+                    play-ready: root.play-ready;
                     primary-enabled: root.primary-enabled;
+                    proton-found: root.proton-found;
+                    version-known: root.version-known;
                     status-line: root.status-line;
                     progress: root.progress;
                     busy: root.busy;

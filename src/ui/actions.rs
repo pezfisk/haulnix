@@ -4,7 +4,6 @@ use std::sync::atomic::Ordering;
 use std::thread;
 
 use crate::launch;
-use crate::model::Game;
 use crate::runtime;
 use crate::tmp::{self, SyncEvent, SyncOutcome};
 use crate::util;
@@ -70,9 +69,7 @@ impl AppUi {
         self.ui.set_busy(false);
         match result {
             Ok(outcome) => {
-                self.mod_state.set(ModState::UpToDate);
-                self.ui.set_mod_state(ModState::UpToDate.label().into());
-                self.ui.set_mod_ready(true);
+                self.show_mod_state(ModState::UpToDate);
                 self.ui.set_progress(-1.0);
                 let summary = if outcome.downloaded == 0 {
                     format!(
@@ -103,7 +100,7 @@ impl AppUi {
                         "Client update failed ({error}); starting the installed client anyway"
                     ));
                     if self.mod_state.get() == ModState::Checking {
-                        self.mod_state.set(ModState::Unknown);
+                        self.show_mod_state(ModState::Unknown);
                     }
                     self.ui.set_progress(-1.0);
                     self.launch_game();
@@ -111,8 +108,7 @@ impl AppUi {
                     self.ui.set_progress(-1.0);
                     self.log(format!("Client update failed: {error}"));
                     if self.mod_state.get() == ModState::Checking {
-                        self.mod_state.set(ModState::Unknown);
-                        self.ui.set_mod_state(ModState::Unknown.label().into());
+                        self.show_mod_state(ModState::Unknown);
                     }
                     self.ui.set_status_line("Client update failed".into());
                     self.refresh_status();
@@ -240,8 +236,8 @@ impl AppUi {
         }
     }
 
-    pub(super) fn select_game(&self, value: &str) {
-        let Some(game) = Game::parse(value) else {
+    pub(super) fn select_game(&self, kind: GameKind) {
+        let Some(game) = game_from_kind(kind) else {
             return;
         };
         if self.shared.busy.load(Ordering::SeqCst) || self.shared.running.load(Ordering::SeqCst) {

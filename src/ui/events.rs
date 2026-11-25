@@ -51,7 +51,7 @@ impl AppUi {
         let app = weak.clone();
         self.ui.on_game_selected(move |value| {
             if let Some(app) = app.upgrade() {
-                app.select_game(value.as_str());
+                app.select_game(value);
             }
         });
         let app = weak.clone();
@@ -166,9 +166,7 @@ impl AppUi {
                 self.refresh_status();
             }
             Event::ModState(state) => {
-                self.mod_state.set(state);
-                self.ui.set_mod_state(state.label().into());
-                self.ui.set_mod_ready(state.installed());
+                self.show_mod_state(state);
                 self.refresh_status();
             }
             Event::Servers(servers) => self.apply_servers(servers),
@@ -187,6 +185,7 @@ impl AppUi {
         self.ui.set_client_version(info.name.clone().into());
         self.ui
             .set_supported_version(info.supported_version(game).to_string().into());
+        self.ui.set_version_known(true);
         self.log(format!(
             "TruckersMP client {} supports {} {}",
             info.name,
@@ -253,6 +252,7 @@ impl AppUi {
                 ServerInfo {
                     name: SharedString::from(format!("{} · {}", location, server.name)),
                     game: SharedString::from(server.game.to_ascii_uppercase()),
+                    kind: server_game_kind(&server.game),
                     players_label: SharedString::from(format!(
                         "{} / {}",
                         server.players, server.maxplayers

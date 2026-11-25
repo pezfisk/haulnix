@@ -85,7 +85,7 @@ impl AppUi {
             self.mod_state.set(ModState::Missing);
         }
 
-        self.ui.set_game(game.api_key().into());
+        self.ui.set_game(game_kind(game));
         self.ui.set_game_short(game.short_name().into());
         self.ui.set_game_name(game.display_name().into());
         self.ui.set_game_ready(
@@ -100,12 +100,12 @@ impl AppUi {
             .map(|proton| proton.name.clone())
             .unwrap_or_else(|| "Not detected".to_string());
         self.ui.set_proton_name(proton_name.into());
+        self.ui.set_proton_found(proton.is_some());
         self.ui
             .set_effective_prefix(prefix.to_string_lossy().to_string().into());
         self.ui.set_steam_running(detection.steam_running);
 
-        self.ui.set_mod_state(self.mod_state.get().label().into());
-        self.ui.set_mod_ready(self.mod_state.get().installed());
+        self.refresh_mod_state_ui();
 
         let proton_rows: Vec<ProtonInfo> = detection
             .protons
@@ -159,6 +159,9 @@ impl AppUi {
             self.ui.set_client_version(info.name.clone().into());
             self.ui
                 .set_supported_version(info.supported_version(game).to_string().into());
+            self.ui.set_version_known(true);
+        } else {
+            self.ui.set_version_known(false);
         }
 
         self.detection.replace(detection);
@@ -215,39 +218,41 @@ impl AppUi {
         }
         self.ui.set_notice(notices.join("   ·   ").into());
 
-        let (label, enabled, status) = if running {
-            ("Stop game", true, "The game is running".to_string())
+        let (label, enabled, status, play_ready) = if running {
+            ("Stop game", true, "The game is running".to_string(), false)
         } else if busy {
-            ("Working…", false, "Please wait…".to_string())
+            ("Working…", false, "Please wait…".to_string(), false)
         } else if !self.ui.get_game_ready() {
             (
                 "Game not ready",
                 false,
                 "The Windows game build could not be located".to_string(),
+                false,
             )
         } else if proton_index < 0 {
             (
                 "No Proton found",
                 false,
                 "A Proton runtime is required to run the Windows game".to_string(),
+                false,
             )
         } else {
-            let label = match state {
-                ModState::UpToDate => "Play",
-                ModState::UpdateAvailable => "Update & Play",
-                ModState::Missing => "Install & Play",
+            let (label, play_ready) = match state {
+                ModState::UpToDate => ("Play", true),
+                ModState::UpdateAvailable => ("Update & Play", false),
+                ModState::Missing => ("Install & Play", false),
                 ModState::Checking => {
                     if self.ui.get_mod_ready() {
-                        "Play"
+                        ("Play", true)
                     } else {
-                        "Install & Play"
+                        ("Install & Play", false)
                     }
                 }
                 ModState::Unknown => {
                     if self.ui.get_mod_ready() {
-                        "Play"
+                        ("Play", true)
                     } else {
-                        "Install & Play"
+                        ("Install & Play", false)
                     }
                 }
             };
@@ -266,7 +271,7 @@ impl AppUi {
                     }
                 }
             };
-            (label, true, status)
+            (label, true, status, play_ready)
         };
 
         if !busy {
@@ -277,7 +282,21 @@ impl AppUi {
         }
         self.ui.set_primary_label(label.into());
         self.ui.set_primary_enabled(enabled);
+        self.ui.set_play_ready(play_ready);
         self.ui.set_busy(busy);
         self.ui.set_running(running);
+    }
+
+    pub(super) fn show_mod_state(&self, state: ModState) {
+        self.mod_state.set(state);
+        self.refresh_mod_state_ui();
+    }
+
+    pub(super) fn refresh_mod_state_ui(&self) {
+        let state = self.mod_state.get();
+        self.ui.set_mod_state(state.label().into());
+        self.ui.set_mod_ready(state.installed());
+        self.ui.set_mod_up_to_date(state == ModState::UpToDate);
+        self.ui.set_mod_checking(state == ModState::Checking);
     }
 }

@@ -2,7 +2,7 @@
 // close to the classic TruckersMP launcher: flat dark panels, thin borders,
 // orange as the only loud colour.
 import { Theme } from "theme.slint";
-import { ServerInfo } from "types.slint";
+import { GameKind, ServerInfo } from "types.slint";
 
 export component NavItem inherits Rectangle {
     in property <string> glyph: "";
@@ -313,7 +313,7 @@ export component ServerRow inherits Rectangle {
 
         Text {
             text: root.info.game;
-            color: root.info.game == "ETS2" ? Theme.info : Theme.accent;
+            color: root.info.kind == GameKind.ets2 ? Theme.info : Theme.accent;
             font-size: 10px;
             font-weight: 700;
             width: 54px;

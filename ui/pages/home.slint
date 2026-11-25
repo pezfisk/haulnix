@@ -7,11 +7,16 @@ import { GhostButton, LaunchButton, Panel, ServerLine, StatusRow } from "../widg
 export component HomePage inherits HorizontalLayout {
     in property <string> game-short: "ETS2";
     in property <string> proton-name: "Not detected";
+    in property <bool> proton-found: false;
     in property <string> client-version: "—";
     in property <string> supported-version: "—";
+    in property <bool> version-known: false;
     in property <string> mod-state: "Unknown";
     in property <bool> mod-ready: false;
+    in property <bool> mod-up-to-date: false;
+    in property <bool> mod-checking: false;
     in property <string> primary-label: "Install & Play";
+    in property <bool> play-ready: false;
     in property <bool> primary-enabled: false;
     in property <string> status-line: "Ready";
     in property <float> progress: -1;
@@ -28,15 +33,15 @@ export component HomePage inherits HorizontalLayout {
     callback servers-refresh();
     callback page-selected(int);
 
-    property <bool> play-blocked: root.primary-label == "Play" && !root.steam-running && !root.running && !root.busy;
+    property <bool> play-blocked: root.play-ready && !root.steam-running && !root.running && !root.busy;
     property <bool> launch-active: root.primary-enabled && !root.play-blocked;
     property <string> launch-label: root.play-blocked ? "Start Steam to play"
-        : root.primary-label == "Play" ? "Launch Game"
+        : root.play-ready ? "Launch Game"
         : root.primary-label;
-    property <string> game-version: root.supported-version == "—" ? "Unknown"
+    property <string> game-version: !root.version-known ? "Unknown"
         : "v" + root.supported-version + (root.mod-ready ? "  (Compatible)" : "");
-    property <color> mod-tone: root.mod-state == "Up to date" ? Theme.success
-        : root.mod-state == "Checking…" ? Theme.info
+    property <color> mod-tone: root.mod-up-to-date ? Theme.success
+        : root.mod-checking ? Theme.info
         : Theme.warning;
     property <string> connection-label: root.running ? "Game running"
         : root.steam-running ? "Steam connected"
@@ -105,7 +110,7 @@ export component HomePage inherits HorizontalLayout {
         StatusRow {
             label: "Compatibility:";
             value: root.proton-name;
-            tone: root.proton-name == "Not detected" ? Theme.warning : Theme.text;
+            tone: root.proton-found ? Theme.text : Theme.warning;
         }
 
         HorizontalLayout {

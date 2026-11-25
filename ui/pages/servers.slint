@@ -1,7 +1,7 @@
 // Servers: the full TruckersMP board, with per-game filtering.
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { ServerInfo } from "../types.slint";
+import { GameKind, ServerInfo } from "../types.slint";
 import { GhostButton, Panel, Segment, ServerRow } from "../widgets.slint";
 
 export component ServersPage inherits VerticalLayout {
@@ -173,8 +173,8 @@ export component ServersPage inherits VerticalLayout {
                     for s in root.servers : ServerRow {
                         info: s;
                         visible: root.server-filter == 0
-                            || (root.server-filter == 1 && s.game == "ETS2")
-                            || (root.server-filter == 2 && s.game == "ATS");
+                            || (root.server-filter == 1 && s.kind == GameKind.ets2)
+                            || (root.server-filter == 2 && s.kind == GameKind.ats);
                     }
                 }
             }

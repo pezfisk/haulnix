@@ -46,16 +46,12 @@ impl AppUi {
         let game = config.game;
         let core_present = tmp::local_mod_present(&mod_dir, game);
         if !core_present {
-            self.mod_state.set(ModState::Missing);
-            self.ui.set_mod_state(ModState::Missing.label().into());
-            self.ui.set_mod_ready(false);
+            self.show_mod_state(ModState::Missing);
             self.refresh_status();
             return;
         }
 
-        self.mod_state.set(ModState::Checking);
-        self.ui.set_mod_state(ModState::Checking.label().into());
-        self.ui.set_mod_ready(true);
+        self.show_mod_state(ModState::Checking);
         self.refresh_status();
 
         let tx = self.tx.clone();

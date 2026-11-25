@@ -51,6 +51,31 @@ impl ModState {
     }
 }
 
+fn game_kind(game: Game) -> GameKind {
+    match game {
+        Game::Ets2 => GameKind::Ets2,
+        Game::Ats => GameKind::Ats,
+    }
+}
+
+fn game_from_kind(kind: GameKind) -> Option<Game> {
+    match kind {
+        GameKind::Ets2 => Some(Game::Ets2),
+        GameKind::Ats => Some(Game::Ats),
+        GameKind::Other => None,
+    }
+}
+
+fn server_game_kind(game: &str) -> GameKind {
+    if game.eq_ignore_ascii_case("ets2") {
+        GameKind::Ets2
+    } else if game.eq_ignore_ascii_case("ats") {
+        GameKind::Ats
+    } else {
+        GameKind::Other
+    }
+}
+
 struct Shared {
     paths: AppPaths,
     config: Mutex<Config>,
