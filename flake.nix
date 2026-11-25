@@ -116,6 +116,8 @@
           shell = pkgs.mkShell {
             nativeBuildInputs = with pkgs; [
               cargo
+              cargo-deny
+              cargo-machete
               rustc
               rustfmt
               clippy

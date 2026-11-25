@@ -1,0 +1,53 @@
+# cargo-deny policy for the launcher.
+#
+# Checks: advisories, bans, licenses and sources. Run with `cargo deny check`.
+
+[graph]
+targets = [{ triple = "x86_64-unknown-linux-gnu" }]
+all-features = false
+no-default-features = false
+
+[advisories]
+# These are "unmaintained" notices for transitive Slint 1.19 dependencies.
+# None has a fixed release available in the current Slint line, so they cannot
+# be upgraded without replacing the toolkit.
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser: transitive Slint font dependency" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant: transitive Slint accessibility dependency" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names: transitive Slint accessibility dependency" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: transitive Slint accessibility dependency" },
+    { id = "RUSTSEC-2026-0441", reason = "pin-utils: transitive Slint renderer dependency" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono: transitive Slint dependency" },
+]
+
+[licenses]
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+    # Slint's royalty-free license option.
+    "LicenseRef-Slint-Royalty-free-2.0",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+external-default-features = "allow"
+workspace-default-features = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
