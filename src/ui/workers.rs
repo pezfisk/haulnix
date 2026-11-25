@@ -9,31 +9,32 @@ use super::*;
 
 impl AppUi {
     pub(super) fn start_background_checks(&self) {
-        let tx = self.tx.clone();
-        thread::spawn(move || match tmp::fetch_client_info() {
-            Ok(info) => {
-                let _ = tx.send(Event::ClientInfo(Ok(info)));
-            }
-            Err(error) => {
-                let _ = tx.send(Event::ClientInfo(Err(format!("{error:#}"))));
-            }
-        });
-
+        self.start_client_info_fetch();
         self.start_server_fetch();
         self.start_mod_check();
     }
 
-    pub(super) fn start_server_fetch(&self) {
+    pub(super) fn start_client_info_fetch(&self) {
+        // One outstanding request is enough; rapid refreshes must not spawn
+        // unbounded threads or let an older reply win.
+        if self.client_info_in_flight.replace(true) {
+            return;
+        }
         let tx = self.tx.clone();
-        thread::spawn(move || match tmp::fetch_servers() {
-            Ok(servers) => {
-                let _ = tx.send(Event::Servers(servers));
-            }
-            Err(error) => {
-                let _ = tx.send(Event::Log(format!(
-                    "Could not load the server list: {error:#}"
-                )));
-            }
+        thread::spawn(move || {
+            let result = tmp::fetch_client_info().map_err(|error| format!("{error:#}"));
+            let _ = tx.send(Event::ClientInfo(result));
+        });
+    }
+
+    pub(super) fn start_server_fetch(&self) {
+        if self.servers_in_flight.replace(true) {
+            return;
+        }
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = tmp::fetch_servers().map_err(|error| format!("{error:#}"));
+            let _ = tx.send(Event::Servers(result));
         });
     }
 

@@ -11,8 +11,12 @@ import { LogsPage } from "pages/logs.slint";
 export component AppWindow inherits Window {
     title: "TruckersMP Launcher - Linux";
     icon: @image-url("../assets/truckersmp-linux.png");
-    width: 1180px;
-    height: 790px;
+    preferred-width: 1180px;
+    preferred-height: 720px;
+    // Keep the fixed Home layout readable on small screens instead of
+    // clipping the launch block or the server panel.
+    min-width: 1060px;
+    min-height: 600px;
     background: Theme.bg;
     default-font-family: Theme.font-sans;
     default-font-size: 13px;
@@ -41,6 +45,8 @@ export component AppWindow inherits Window {
     in property <bool> busy: false;
     in property <bool> running: false;
     in property <bool> steam-running: false;
+    // Flatpak Steam can be started by the launcher itself when Play is pressed.
+    in property <bool> steam-can-start: false;
     in property <string> notice: "";
     in property <string> activity: "";
     in property <[ServerInfo]> servers: [];
@@ -54,6 +60,7 @@ export component AppWindow inherits Window {
     // The settings widgets edit these directly, so they are two-way bound.
     in-out property <bool> overlay-enabled: false;
     in-out property <string> settings-game-path: "";
+    in property <bool> game-path-is-auto: false;
     in-out property <string> settings-prefix: "";
     in-out property <string> settings-mod-dir: "";
     in-out property <string> settings-extra-args: "";
@@ -196,6 +203,7 @@ export component AppWindow inherits Window {
                     busy: root.busy;
                     running: root.running;
                     steam-running: root.steam-running;
+                    steam-can-start: root.steam-can-start;
                     servers: root.servers;
                     online-servers: root.online-servers;
                     notice: root.notice;
@@ -227,6 +235,7 @@ export component AppWindow inherits Window {
                     rendering-index: root.rendering-index;
                     overlay-enabled <=> root.overlay-enabled;
                     settings-game-path <=> root.settings-game-path;
+                    game-path-is-auto: root.game-path-is-auto;
                     settings-prefix <=> root.settings-prefix;
                     settings-mod-dir <=> root.settings-mod-dir;
                     settings-extra-args <=> root.settings-extra-args;

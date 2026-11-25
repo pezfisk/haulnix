@@ -38,6 +38,7 @@ impl AppUi {
         if self.shared.busy.swap(true, Ordering::SeqCst) {
             return;
         }
+        self.clear_status_override();
         self.pending_play.set(then_play);
         let config = self.config();
         let mod_dir = config.mod_dir(&self.shared.paths);
@@ -70,6 +71,7 @@ impl AppUi {
         self.ui.set_busy(false);
         match result {
             Ok(outcome) => {
+                self.clear_status_override();
                 self.show_mod_state(ModState::UpToDate);
                 self.ui.set_progress(-1.0);
                 let summary = if outcome.downloaded == 0 {
@@ -111,7 +113,7 @@ impl AppUi {
                     if self.mod_state.get() == ModState::Checking {
                         self.show_mod_state(ModState::Unknown);
                     }
-                    self.ui.set_status_line("Client update failed".into());
+                    self.set_status_override("Client update failed");
                     self.refresh_status();
                 }
             }
@@ -125,6 +127,7 @@ impl AppUi {
         if self.shared.busy.load(Ordering::SeqCst) {
             return;
         }
+        self.clear_status_override();
         let config = self.config();
         let paths = &self.shared.paths;
         let mod_dir = config.mod_dir(paths);
@@ -133,7 +136,7 @@ impl AppUi {
             Ok(resolved) => resolved,
             Err(error) => {
                 self.log(format!("Cannot start the game: {error:#}"));
-                self.ui.set_status_line("Cannot start the game".into());
+                self.set_status_override("Cannot start the game");
                 self.refresh_status();
                 return;
             }
@@ -143,6 +146,8 @@ impl AppUi {
             Ok(path) => path,
             Err(error) => {
                 self.log(format!("Could not install the injector: {error:#}"));
+                self.set_status_override("Could not install the injector");
+                self.refresh_status();
                 return;
             }
         };
@@ -187,6 +192,7 @@ impl AppUi {
     pub(super) fn finish_launch(&self, result: std::result::Result<Child, String>) {
         match result {
             Ok(mut child) => {
+                self.clear_status_override();
                 let stdout = child.stdout.take();
                 let stderr = child.stderr.take();
                 *lock(&self.shared.child) = Some(child);
@@ -209,7 +215,7 @@ impl AppUi {
                 self.shared.busy.store(false, Ordering::SeqCst);
                 self.ui.set_busy(false);
                 self.ui.set_progress(-1.0);
-                self.ui.set_status_line("Could not start the game".into());
+                self.set_status_override("Could not start the game");
                 self.log(format!("Could not start the game: {error}"));
                 self.refresh_status();
             }
@@ -217,24 +223,50 @@ impl AppUi {
     }
 
     pub(super) fn stop_game(&self) {
+        // Keep the launcher busy until the detached `kill_wine` call has
+        // finished; otherwise a second click can start a new Proton process
+        // while the old wineserver is still being killed.
+        if self.shared.stopping.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if self.shared.busy.swap(true, Ordering::SeqCst) {
+            self.shared.stopping.store(false, Ordering::SeqCst);
+            return;
+        }
+        self.clear_status_override();
         self.log("Stopping the game…");
+        self.shared.running.store(false, Ordering::SeqCst);
+        self.ui.set_running(false);
+        self.ui.set_busy(true);
+        self.ui.set_status_line("Stopping the game…".into());
+        self.ui.set_progress(-1.0);
+        self.refresh_status();
+
         {
             let mut child = lock(&self.shared.child);
             if let Some(mut child) = child.take() {
                 let _ = child.kill();
             }
         }
-        self.shared.running.store(false, Ordering::SeqCst);
-        self.ui.set_running(false);
-        self.ui.set_busy(false);
-        self.refresh_status();
 
-        if let Some(options) = self.last_options.borrow().clone() {
-            thread::spawn(move || {
+        let options = self.last_options.borrow().clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            if let Some(options) = options {
                 // The child kill above is the best-effort fallback.
                 let _ = launch::kill_wine(&options);
-            });
-        }
+            }
+            let _ = tx.send(Event::Stopped);
+        });
+    }
+
+    pub(super) fn finish_stop(&self) {
+        self.shared.stopping.store(false, Ordering::SeqCst);
+        self.shared.busy.store(false, Ordering::SeqCst);
+        self.ui.set_busy(false);
+        self.ui.set_progress(-1.0);
+        self.log("Game stopped");
+        self.refresh_status();
     }
 
     pub(super) fn select_game(&self, kind: GameKind) {
@@ -307,6 +339,11 @@ impl AppUi {
             self.log("Cannot change settings while the launcher is busy");
             return;
         }
+        self.clear_status_override();
+        let old_mod_dir = {
+            let config = self.config();
+            config.mod_dir(&self.shared.paths)
+        };
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
         let game_path = self.ui.get_settings_game_path().to_string();
         let prefix = self.ui.get_settings_prefix().to_string();
@@ -315,16 +352,20 @@ impl AppUi {
         let rendering = crate::model::Rendering::from_index(self.ui.get_rendering_index());
         let overlay = self.ui.get_overlay_enabled();
 
+        let auto_game_path = self.settings_game_path_auto.borrow().clone();
+        let game_path_override = if game_path.trim().is_empty() {
+            None
+        } else if auto_game_path.as_deref() == Some(game_path.trim()) {
+            // The field still shows the automatically detected path, so keep
+            // using detection instead of pinning it as a permanent override.
+            None
+        } else {
+            Some(PathBuf::from(game_path.trim()))
+        };
+
         self.with_config_mut(|config| {
             let current_game = config.game;
-            config.set_game_path(
-                current_game,
-                if game_path.trim().is_empty() {
-                    None
-                } else {
-                    Some(PathBuf::from(game_path.trim()))
-                },
-            );
+            config.set_game_path(current_game, game_path_override);
             config.prefix_path = if prefix.trim().is_empty() {
                 None
             } else {
@@ -339,6 +380,14 @@ impl AppUi {
             config.rendering = rendering;
             config.enable_overlay = overlay;
         });
+        let new_mod_dir = {
+            let config = self.config();
+            config.mod_dir(&self.shared.paths)
+        };
+        if new_mod_dir != old_mod_dir {
+            // The mod state belongs to the old directory.
+            self.mod_game.set(None);
+        }
         self.save_config();
         self.refresh_local();
         self.log("Settings saved");
@@ -349,6 +398,7 @@ impl AppUi {
         if self.shared.busy.load(Ordering::SeqCst) || self.shared.running.load(Ordering::SeqCst) {
             return;
         }
+        self.clear_status_override();
         self.with_config_mut(|config| {
             let game = config.game;
             config.set_game_path(game, None);
@@ -364,6 +414,7 @@ impl AppUi {
         if self.shared.busy.load(Ordering::SeqCst) || self.shared.running.load(Ordering::SeqCst) {
             return;
         }
+        self.clear_status_override();
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
         self.with_config_mut(|config| {
             config.ets2_path = None;
@@ -372,8 +423,14 @@ impl AppUi {
             config.mod_dir = None;
             config.proton_path = None;
         });
+        // The previous mod state described a different directory and game path.
+        self.mod_game.set(None);
+        self.show_mod_state(ModState::Unknown);
         self.save_config();
         self.refresh_local();
+        // Start a fresh check instead of waiting for a stale one that exits on
+        // the generation mismatch and would leave the UI on "Checking…".
+        self.start_mod_check();
         self.log("Reset all path overrides");
     }
 
