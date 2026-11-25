@@ -1,0 +1,217 @@
+//! Slint UI: window setup, shared runtime state and event-loop actions.
+
+mod actions;
+mod events;
+mod state;
+mod workers;
+
+use std::cell::{Cell, RefCell};
+use std::os::unix::process::CommandExt;
+use std::process::Child;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow};
+use slint::{ComponentHandle, Timer};
+
+use crate::config::{AppPaths, Config};
+use crate::detect::Detection;
+use crate::launch::LaunchOptions;
+use crate::model::Game;
+use crate::tmp::{self, Server, SyncOutcome};
+use crate::util;
+
+slint::include_modules!();
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModState {
+    Unknown,
+    Checking,
+    Missing,
+    UpdateAvailable,
+    UpToDate,
+}
+
+impl ModState {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            ModState::Unknown => "Unknown",
+            ModState::Checking => "Checking…",
+            ModState::Missing => "Not installed",
+            ModState::UpdateAvailable => "Update required",
+            ModState::UpToDate => "Up to date",
+        }
+    }
+
+    pub(super) fn installed(self) -> bool {
+        !matches!(self, ModState::Missing)
+    }
+}
+
+struct Shared {
+    paths: AppPaths,
+    config: Mutex<Config>,
+    busy: AtomicBool,
+    running: AtomicBool,
+    child: Mutex<Option<Child>>,
+    mod_lock: Mutex<()>,
+    generation: AtomicU64,
+}
+
+/// A panic in a worker must not wedge the UI on a poisoned lock. None of these
+/// mutexes guard invariants that a panic could leave half-updated.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+enum Event {
+    Log(String),
+    Status { text: String, fraction: Option<f32> },
+    Running(bool),
+    ModState(ModState),
+    Servers(Vec<Server>),
+    ClientInfo(std::result::Result<tmp::ClientInfo, String>),
+    SyncFinished(std::result::Result<SyncOutcome, String>),
+    Launched(std::result::Result<Child, String>),
+}
+
+struct AppUi {
+    ui: AppWindow,
+    shared: Arc<Shared>,
+    detection: RefCell<Detection>,
+    remote: RefCell<Option<tmp::ClientInfo>>,
+    mod_state: Cell<ModState>,
+    mod_game: Cell<Option<Game>>,
+    pending_play: Cell<bool>,
+    last_options: RefCell<Option<LaunchOptions>>,
+    last_steam_check: Cell<Instant>,
+    tx: Sender<Event>,
+    rx: RefCell<Receiver<Event>>,
+    timer: RefCell<Option<Timer>>,
+    #[cfg(debug_assertions)]
+    autoplay_at: Cell<Option<Instant>>,
+}
+
+pub fn run(game: Option<Game>) -> Result<()> {
+    let paths = AppPaths::new()?;
+    let mut config = Config::load(&paths.config_file);
+    if let Some(game) = game
+        && config.game != game
+    {
+        config.game = game;
+        if let Err(error) = config.save(&paths.config_file) {
+            eprintln!("warning: could not save the configuration: {error:#}");
+        }
+    }
+    let ui = match AppWindow::new() {
+        Ok(ui) => ui,
+        Err(error) => {
+            let message = error.to_string();
+            // The winit backend picks the OpenGL renderer by default and does
+            // not retry when the driver or EGL setup cannot create a context.
+            // The software renderer is compiled in, so restart with it instead
+            // of failing to start the launcher.
+            if std::env::var_os("SLINT_BACKEND").is_none()
+                && (message.contains("OpenGL") || message.contains("glutin"))
+            {
+                return restart_with_software(&paths, &message);
+            }
+            return Err(anyhow!("could not create the window: {error}"));
+        }
+    };
+
+    let (tx, rx) = mpsc::channel();
+    let shared = Arc::new(Shared {
+        paths: paths.clone(),
+        config: Mutex::new(config),
+        busy: AtomicBool::new(false),
+        running: AtomicBool::new(false),
+        child: Mutex::new(None),
+        mod_lock: Mutex::new(()),
+        generation: AtomicU64::new(0),
+    });
+
+    let app = Rc::new(AppUi {
+        ui,
+        shared,
+        detection: RefCell::new(Detection::default()),
+        remote: RefCell::new(None),
+        mod_state: Cell::new(ModState::Unknown),
+        mod_game: Cell::new(None),
+        pending_play: Cell::new(false),
+        last_options: RefCell::new(None),
+        last_steam_check: Cell::new(Instant::now()),
+        tx,
+        rx: RefCell::new(rx),
+        timer: RefCell::new(None),
+        #[cfg(debug_assertions)]
+        autoplay_at: Cell::new(None),
+    });
+
+    app.ui
+        .set_app_version(format!("v{} · unofficial", env!("CARGO_PKG_VERSION")).into());
+    app.ui
+        .set_data_dir(paths.data_dir.to_string_lossy().to_string().into());
+    app.ui
+        .set_log_path(paths.log_file.to_string_lossy().to_string().into());
+    app.log(format!(
+        "TruckersMP Linux {} starting",
+        env!("CARGO_PKG_VERSION")
+    ));
+    app.log(format!("Data directory: {}", paths.data_dir.display()));
+
+    app.refresh_local();
+    app.wire_callbacks();
+    app.start_timer();
+    app.start_background_checks();
+
+    if let Ok(page) = std::env::var("TRUCKERSMP_LINUX_PAGE")
+        && let Ok(page) = page.parse::<i32>()
+    {
+        app.ui.set_page(page.clamp(0, 3));
+    }
+    if let Ok(filter) = std::env::var("TRUCKERSMP_LINUX_FILTER")
+        && let Ok(filter) = filter.parse::<i32>()
+    {
+        app.ui.set_server_filter(filter.clamp(0, 2));
+    }
+
+    #[cfg(debug_assertions)]
+    if std::env::var_os("TRUCKERSMP_LINUX_AUTOPLAY").is_some() {
+        app.autoplay_at
+            .set(Some(Instant::now() + Duration::from_secs(3)));
+    }
+
+    if let Err(error) = app.ui.run() {
+        let message = error.to_string();
+        if std::env::var_os("SLINT_BACKEND").is_none()
+            && (message.contains("OpenGL") || message.contains("glutin"))
+        {
+            return restart_with_software(&paths, &message);
+        }
+        return Err(anyhow!("the UI stopped with an error: {error}"));
+    }
+    Ok(())
+}
+
+/// Re-run the launcher in a fresh process with Slint's software renderer.
+/// This is used when the default OpenGL renderer cannot create a context.
+fn restart_with_software(paths: &AppPaths, message: &str) -> Result<()> {
+    util::log_line(
+        paths,
+        &format!("OpenGL renderer unavailable ({message}); retrying with the software renderer"),
+    );
+    let executable = std::env::current_exe().context("could not locate the launcher executable")?;
+    let error = std::process::Command::new(executable)
+        .args(std::env::args_os().skip(1))
+        .env("SLINT_BACKEND", "winit-software")
+        .exec();
+    Err(anyhow!(
+        "could not restart the launcher with the software renderer: {error}"
+    ))
+}

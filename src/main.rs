@@ -1,3 +1,4 @@
+mod cli;
 mod config;
 mod detect;
 mod launch;
@@ -10,25 +11,9 @@ mod util;
 use anyhow::{Context, Result, bail};
 use std::process::Stdio;
 
+use crate::cli::{Action, parse_arguments, print_help};
 use crate::config::{AppPaths, Config};
 use crate::model::Game;
-
-#[derive(Debug)]
-enum Action {
-    Ui,
-    Check,
-    Update,
-    Launch,
-    Help,
-    Version,
-}
-
-#[derive(Debug)]
-struct Arguments {
-    action: Action,
-    game: Option<Game>,
-    dry_run: bool,
-}
 
 fn main() {
     if let Err(error) = run() {
@@ -80,46 +65,6 @@ fn run() -> Result<()> {
             Ok(())
         }
     }
-}
-
-fn parse_arguments() -> Result<Arguments> {
-    let mut action = Action::Ui;
-    let mut game = None;
-    let mut dry_run = false;
-    let mut args = std::env::args().skip(1);
-
-    while let Some(argument) = args.next() {
-        match argument.as_str() {
-            "--check" | "--doctor" | "doctor" => action = Action::Check,
-            "--update" => action = Action::Update,
-            "--launch" | "start" => action = Action::Launch,
-            "--dry-run" => {
-                dry_run = true;
-                if matches!(action, Action::Ui) {
-                    action = Action::Launch;
-                }
-            }
-            "--help" | "-h" => action = Action::Help,
-            "--version" | "-V" => action = Action::Version,
-            "--game" | "-g" => {
-                let value = args.next().context("--game needs a value (ets2 or ats)")?;
-                game = Some(Game::parse(&value).context("game must be ets2 or ats")?);
-            }
-            other => {
-                if let Some(value) = other.strip_prefix("--game=") {
-                    game = Some(Game::parse(value).context("game must be ets2 or ats")?);
-                } else {
-                    bail!("unknown argument '{other}' (try --help)");
-                }
-            }
-        }
-    }
-
-    Ok(Arguments {
-        action,
-        game,
-        dry_run,
-    })
 }
 
 fn load(game: Option<Game>) -> Result<(AppPaths, Config)> {
@@ -290,32 +235,4 @@ fn print_command(paths: &AppPaths, config: &Config) -> Result<()> {
 
 fn yes_no(value: bool) -> &'static str {
     if value { "yes" } else { "no" }
-}
-
-fn print_help() {
-    println!(
-        "truckersmp-linux {version}
-
-A native Linux launcher for TruckersMP.
-
-USAGE:
-    truckersmp-linux [OPTIONS]
-
-OPTIONS:
-    -g, --game <ets2|ats>   Select the game (default: saved setting or ETS2)
-        --check             Print installation diagnostics and exit
-        --update            Install or update the TruckersMP client and exit
-        --launch            Update the client, start the game and wait
-        --dry-run           With --launch, print the Proton command and exit
-    -h, --help              Show this help
-    -V, --version           Show the version
-
-Without an action the graphical launcher is opened. The Windows build of the
-game must be installed through Steam Play, and Proton 9 or 8 is recommended.
-
-The launcher downloads the official TruckersMP client files, injects the core
-DLL with a small bundled Windows helper, and starts the game through Proton.
-TruckersMP account login happens inside the game.",
-        version = env!("CARGO_PKG_VERSION")
-    );
 }
