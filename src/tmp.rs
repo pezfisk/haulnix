@@ -1,4 +1,4 @@
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
@@ -374,7 +374,7 @@ pub fn local_mod_present(mod_dir: &Path, game: Game) -> bool {
 }
 
 /// Compare the local mod directory with the files published by TruckersMP.
-pub fn check<F>(mod_dir: &Path, _game: Game, mut progress: F) -> Result<ModCheck>
+pub fn check<F>(mod_dir: &Path, mut progress: F) -> Result<ModCheck>
 where
     F: FnMut(SyncEvent),
 {
@@ -592,7 +592,9 @@ where
                 progress(fraction);
             }
         }
-        output.flush().ok();
+        output
+            .flush()
+            .with_context(|| format!("could not write {}", temporary.display()))?;
         Ok(())
     })();
 
@@ -614,14 +616,14 @@ where
         );
     }
 
-    if let Some(size) = expected_size {
-        if total != size {
-            let _ = fs::remove_file(&temporary);
-            bail!(
-                "incomplete download for {} (expected {size} bytes, got {total})",
-                file.path
-            );
-        }
+    if let Some(size) = expected_size
+        && total != size
+    {
+        let _ = fs::remove_file(&temporary);
+        bail!(
+            "incomplete download for {} (expected {size} bytes, got {total})",
+            file.path
+        );
     }
 
     fs::rename(&temporary, destination)
@@ -658,10 +660,10 @@ pub fn fetch_d3dcompiler(cache_dir: &Path) -> Result<PathBuf> {
         .with_context(|| format!("could not create {}", cache_dir.display()))?;
     let path = cache_dir.join("d3dcompiler_47.dll");
 
-    if let Ok(hash) = hash_file(&path) {
-        if hash.eq_ignore_ascii_case(D3DCOMPILER_MD5) {
-            return Ok(path);
-        }
+    if let Ok(hash) = hash_file(&path)
+        && hash.eq_ignore_ascii_case(D3DCOMPILER_MD5)
+    {
+        return Ok(path);
     }
 
     let url = std::env::var("TMP_D3DCOMPILER_URL").unwrap_or_else(|_| D3DCOMPILER_URL.to_string());

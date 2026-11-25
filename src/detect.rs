@@ -149,11 +149,7 @@ fn steam_roots() -> Vec<PathBuf> {
     // STEAM_COMPAT_CLIENT_INSTALL_PATH points at the one Steam actually uses.
     result.sort_by_key(|path| {
         let conventional = path.ends_with("Steam") && !path.to_string_lossy().contains(".var/app");
-        if conventional {
-            0
-        } else {
-            1
-        }
+        if conventional { 0 } else { 1 }
     });
     result
 }
@@ -399,10 +395,11 @@ fn read_proton_version(directory: &Path) -> Option<String> {
 /// Steam's compatibilitytools.d version files look like
 /// `1731271619 GE-Proton9-19-3-gec2fa8a9`; drop the build timestamp.
 fn clean_version(text: &str) -> String {
-    if let Some((first, rest)) = text.split_once(' ') {
-        if !rest.trim().is_empty() && first.chars().all(|ch| ch.is_ascii_digit()) {
-            return rest.trim().to_string();
-        }
+    if let Some((first, rest)) = text.split_once(' ')
+        && !rest.trim().is_empty()
+        && first.chars().all(|ch| ch.is_ascii_digit())
+    {
+        return rest.trim().to_string();
     }
     text.to_string()
 }
@@ -415,12 +412,11 @@ fn parse_version(value: &str) -> Option<(Option<u32>, Option<u32>)> {
         if ch.is_ascii_digit() {
             current.push(ch);
         } else if !current.is_empty() {
-            if current.len() <= 2 {
-                if let Ok(number) = current.parse::<u32>() {
-                    if (4..=20).contains(&number) {
-                        numbers.push(number);
-                    }
-                }
+            if current.len() <= 2
+                && let Ok(number) = current.parse::<u32>()
+                && (4..=20).contains(&number)
+            {
+                numbers.push(number);
             }
             current.clear();
         }

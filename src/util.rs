@@ -7,10 +7,10 @@ use crate::config::AppPaths;
 pub fn log_line(paths: &AppPaths, message: &str) {
     let line = format!("[{}] {}\n", timestamp(), message.trim_end());
     eprint!("{line}");
-    if let Ok(metadata) = std::fs::metadata(&paths.log_file) {
-        if metadata.len() > 5 * 1024 * 1024 {
-            let _ = std::fs::rename(&paths.log_file, paths.log_file.with_extension("log.old"));
-        }
+    if let Ok(metadata) = std::fs::metadata(&paths.log_file)
+        && metadata.len() > 5 * 1024 * 1024
+    {
+        let _ = std::fs::rename(&paths.log_file, paths.log_file.with_extension("log.old"));
     }
     if let Ok(mut file) = OpenOptions::new()
         .create(true)

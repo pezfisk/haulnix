@@ -1,4 +1,4 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
@@ -9,8 +9,7 @@ use crate::detect::Proton;
 use crate::model::{Game, Rendering};
 use crate::tmp;
 
-pub const INJECTOR_BYTES: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/truckersmp-inject.exe"));
+const INJECTOR_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/truckersmp-inject.exe"));
 
 #[derive(Clone, Debug)]
 pub struct LaunchOptions {
@@ -47,10 +46,10 @@ pub fn ensure_native_d3dcompiler(options: &LaunchOptions, cache_dir: &Path) -> R
         .join("system32");
     let target = system32.join("d3dcompiler_47.dll");
 
-    if let Ok(hash) = tmp::hash_file(&target) {
-        if hash.eq_ignore_ascii_case(tmp::D3DCOMPILER_MD5) {
-            return Ok(());
-        }
+    if let Ok(hash) = tmp::hash_file(&target)
+        && hash.eq_ignore_ascii_case(tmp::D3DCOMPILER_MD5)
+    {
+        return Ok(());
     }
 
     let source = tmp::fetch_d3dcompiler(cache_dir)?;
@@ -158,7 +157,7 @@ pub fn is_pe64(path: &Path) -> bool {
     &nt_header[0..4] == b"PE\0\0" && u16::from_le_bytes([nt_header[4], nt_header[5]]) == 0x8664
 }
 
-pub const FLATPAK_APP_ID: &str = "com.valvesoftware.Steam";
+const FLATPAK_APP_ID: &str = "com.valvesoftware.Steam";
 const FLATPAK_HELPER: &str = include_str!("flatpak_helper.py");
 
 /// Install the helper that starts Steam inside the Flatpak sandbox and waits
@@ -291,9 +290,7 @@ fn build_flatpak_command(options: &LaunchOptions, injector: &Path) -> Result<Com
     let helper = prepare_flatpak_helper(&flatpak_helper_path(injector))?;
     let arguments = flatpak_arguments(options, injector, &helper)?;
     let mut command = Command::new("flatpak");
-    command
-        .args(&arguments)
-        .current_dir(&options.game_dir);
+    command.args(&arguments).current_dir(&options.game_dir);
     Ok(command)
 }
 

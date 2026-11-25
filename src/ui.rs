@@ -6,11 +6,11 @@ use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::config::{AppPaths, Config};
@@ -58,6 +58,14 @@ struct Shared {
     generation: AtomicU64,
 }
 
+/// A panic in a worker must not wedge the UI on a poisoned lock. None of these
+/// mutexes guard invariants that a panic could leave half-updated.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 enum Event {
     Log(String),
     Status { text: String, fraction: Option<f32> },
@@ -89,10 +97,12 @@ struct AppUi {
 pub fn run(game: Option<Game>) -> Result<()> {
     let paths = AppPaths::new()?;
     let mut config = Config::load(&paths.config_file);
-    if let Some(game) = game {
-        if config.game != game {
-            config.game = game;
-            let _ = config.save(&paths.config_file);
+    if let Some(game) = game
+        && config.game != game
+    {
+        config.game = game;
+        if let Err(error) = config.save(&paths.config_file) {
+            eprintln!("warning: could not save the configuration: {error:#}");
         }
     }
     let ui = match AppWindow::new() {
@@ -141,6 +151,8 @@ pub fn run(game: Option<Game>) -> Result<()> {
     });
 
     app.ui
+        .set_app_version(format!("v{} · unofficial", env!("CARGO_PKG_VERSION")).into());
+    app.ui
         .set_data_dir(paths.data_dir.to_string_lossy().to_string().into());
     app.ui
         .set_log_path(paths.log_file.to_string_lossy().to_string().into());
@@ -155,15 +167,15 @@ pub fn run(game: Option<Game>) -> Result<()> {
     app.start_timer();
     app.start_background_checks();
 
-    if let Ok(page) = std::env::var("TRUCKERSMP_LINUX_PAGE") {
-        if let Ok(page) = page.parse::<i32>() {
-            app.ui.set_page(page.clamp(0, 3));
-        }
+    if let Ok(page) = std::env::var("TRUCKERSMP_LINUX_PAGE")
+        && let Ok(page) = page.parse::<i32>()
+    {
+        app.ui.set_page(page.clamp(0, 3));
     }
-    if let Ok(filter) = std::env::var("TRUCKERSMP_LINUX_FILTER") {
-        if let Ok(filter) = filter.parse::<i32>() {
-            app.ui.set_server_filter(filter.clamp(0, 2));
-        }
+    if let Ok(filter) = std::env::var("TRUCKERSMP_LINUX_FILTER")
+        && let Ok(filter) = filter.parse::<i32>()
+    {
+        app.ui.set_server_filter(filter.clamp(0, 2));
     }
 
     #[cfg(debug_assertions)]
@@ -203,7 +215,7 @@ fn restart_with_software(paths: &AppPaths, message: &str) -> Result<()> {
 
 impl AppUi {
     fn config(&self) -> Config {
-        self.shared.config.lock().unwrap().clone()
+        lock(&self.shared.config).clone()
     }
 
     fn save_config(&self) {
@@ -238,82 +250,112 @@ impl AppUi {
     }
 
     fn wire_callbacks(self: &Rc<Self>) {
-        {
-            let app = Rc::clone(self);
-            self.ui.on_primary_clicked(move || app.primary_clicked());
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui.on_check_clicked(move || app.begin_sync(false));
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui.on_refresh_clicked(move || {
+        // The window owns the callback closures, so capturing a strong Rc here
+        // would create a reference cycle. Weak handles keep the AppUi (and the
+        // window it owns) freeable; `run` holds the strong reference meanwhile.
+        let weak = Rc::downgrade(self);
+
+        let app = weak.clone();
+        self.ui.on_primary_clicked(move || {
+            if let Some(app) = app.upgrade() {
+                app.primary_clicked();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_check_clicked(move || {
+            if let Some(app) = app.upgrade() {
+                app.begin_sync(false);
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_refresh_clicked(move || {
+            if let Some(app) = app.upgrade() {
                 app.refresh_local();
                 app.start_background_checks();
                 app.log("Refreshed local installation details");
-            });
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui.on_servers_refresh(move || app.start_server_fetch());
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui.on_page_selected(move |page| app.ui.set_page(page));
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui
-                .on_game_selected(move |value| app.select_game(value.as_str()));
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui
-                .on_filter_selected(move |filter| app.ui.set_server_filter(filter));
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui
-                .on_proton_selected(move |index| app.select_proton(index));
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui
-                .on_rendering_selected(move |index| app.select_rendering(index));
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui
-                .on_overlay_toggled(move |enabled| app.set_overlay(enabled));
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui.on_save_settings(move || app.save_settings());
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui.on_detect_paths(move || app.detect_paths());
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui.on_reset_paths(move || app.reset_paths());
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui.on_clear_log(move || app.ui.set_activity("".into()));
-        }
-        {
-            let app = Rc::clone(self);
-            self.ui.on_open_url(move |url| app.open_url(url.as_str()));
-        }
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_servers_refresh(move || {
+            if let Some(app) = app.upgrade() {
+                app.start_server_fetch();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_page_selected(move |page| {
+            if let Some(app) = app.upgrade() {
+                app.ui.set_page(page);
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_game_selected(move |value| {
+            if let Some(app) = app.upgrade() {
+                app.select_game(value.as_str());
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_filter_selected(move |filter| {
+            if let Some(app) = app.upgrade() {
+                app.ui.set_server_filter(filter);
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_proton_selected(move |index| {
+            if let Some(app) = app.upgrade() {
+                app.select_proton(index);
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_rendering_selected(move |index| {
+            if let Some(app) = app.upgrade() {
+                app.select_rendering(index);
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_overlay_toggled(move |enabled| {
+            if let Some(app) = app.upgrade() {
+                app.set_overlay(enabled);
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_save_settings(move || {
+            if let Some(app) = app.upgrade() {
+                app.save_settings();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_detect_paths(move || {
+            if let Some(app) = app.upgrade() {
+                app.detect_paths();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_reset_paths(move || {
+            if let Some(app) = app.upgrade() {
+                app.reset_paths();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_clear_log(move || {
+            if let Some(app) = app.upgrade() {
+                app.ui.set_activity("".into());
+            }
+        });
+        let app = weak;
+        self.ui.on_open_url(move |url| {
+            if let Some(app) = app.upgrade() {
+                app.open_url(url.as_str());
+            }
+        });
     }
 
     fn start_timer(self: &Rc<Self>) {
         let timer = Timer::default();
-        let app = Rc::clone(self);
+        let app = Rc::downgrade(self);
         timer.start(TimerMode::Repeated, Duration::from_millis(80), move || {
-            app.tick();
+            if let Some(app) = app.upgrade() {
+                app.tick();
+            }
         });
         *self.timer.borrow_mut() = Some(timer);
     }
@@ -325,11 +367,11 @@ impl AppUi {
         }
 
         #[cfg(debug_assertions)]
-        if let Some(at) = self.autoplay_at.get() {
-            if Instant::now() >= at {
-                self.autoplay_at.set(None);
-                self.primary_clicked();
-            }
+        if let Some(at) = self.autoplay_at.get()
+            && Instant::now() >= at
+        {
+            self.autoplay_at.set(None);
+            self.primary_clicked();
         }
 
         if self.last_steam_check.get().elapsed() >= Duration::from_secs(3) {
@@ -427,9 +469,9 @@ impl AppUi {
             .iter()
             .map(|server| {
                 let location = if server.shortname.is_empty() {
-                    server.name.clone()
+                    server.name.as_str()
                 } else {
-                    server.shortname.clone()
+                    server.shortname.as_str()
                 };
                 let mut facts = Vec::new();
                 if server.speedlimiter > 0 {
@@ -532,40 +574,12 @@ impl AppUi {
                 .map(|install| install.windows_ready)
                 .unwrap_or(false),
         );
-        self.ui.set_game_path(
-            install
-                .as_ref()
-                .map(|install| install.path.to_string_lossy().to_string())
-                .unwrap_or_else(|| "Not found in any Steam library".to_string())
-                .into(),
-        );
-        self.ui.set_game_build(
-            install
-                .as_ref()
-                .and_then(|install| install.build_id.as_ref())
-                .map(|build| format!("Build {build}"))
-                .unwrap_or_default()
-                .into(),
-        );
 
         let proton_name = proton
             .as_ref()
             .map(|proton| proton.name.clone())
             .unwrap_or_else(|| "Not detected".to_string());
-        let proton_detail = proton
-            .as_ref()
-            .map(|proton| {
-                if proton.major.unwrap_or(0) >= 11 {
-                    format!("{} · Proton 11+ has known issues", proton.version)
-                } else {
-                    proton.version.clone()
-                }
-            })
-            .unwrap_or_else(|| "Install Proton 9.0 in Steam".to_string());
         self.ui.set_proton_name(proton_name.into());
-        self.ui.set_proton_detail(proton_detail.into());
-        self.ui
-            .set_prefix_path(prefix.to_string_lossy().to_string().into());
         self.ui
             .set_effective_prefix(prefix.to_string_lossy().to_string().into());
         self.ui.set_steam_running(detection.steam_running);
@@ -801,7 +815,7 @@ impl AppUi {
         let shared = self.shared.clone();
         let generation = shared.generation.fetch_add(1, Ordering::SeqCst) + 1;
         thread::spawn(move || {
-            let result = tmp::check(&mod_dir, game, |event: SyncEvent| {
+            let result = tmp::check(&mod_dir, |event: SyncEvent| {
                 if !shared.busy.load(Ordering::SeqCst) {
                     let _ = tx.send(Event::Status {
                         text: event.status,
@@ -886,10 +900,7 @@ impl AppUi {
         let tx = self.tx.clone();
         let shared = self.shared.clone();
         thread::spawn(move || {
-            let _guard = match shared.mod_lock.lock() {
-                Ok(guard) => guard,
-                Err(_) => return,
-            };
+            let _guard = lock(&shared.mod_lock);
             let result = tmp::sync(&mod_dir, |event: SyncEvent| {
                 let _ = tx.send(Event::Status {
                     text: event.status,
@@ -1029,7 +1040,7 @@ impl AppUi {
             Ok(mut child) => {
                 let stdout = child.stdout.take();
                 let stderr = child.stderr.take();
-                *self.shared.child.lock().unwrap() = Some(child);
+                *lock(&self.shared.child) = Some(child);
                 self.shared.running.store(true, Ordering::SeqCst);
                 self.shared.busy.store(false, Ordering::SeqCst);
                 self.ui.set_busy(false);
@@ -1059,7 +1070,7 @@ impl AppUi {
     fn stop_game(&self) {
         self.log("Stopping the game…");
         {
-            let mut child = self.shared.child.lock().unwrap();
+            let mut child = lock(&self.shared.child);
             if let Some(mut child) = child.take() {
                 let _ = child.kill();
             }
@@ -1071,9 +1082,8 @@ impl AppUi {
 
         if let Some(options) = self.last_options.borrow().clone() {
             thread::spawn(move || {
-                if !launch::kill_wine(&options) {
-                    // The child kill above is the best effort fallback.
-                }
+                // The child kill above is the best-effort fallback.
+                let _ = launch::kill_wine(&options);
             });
         }
     }
@@ -1087,7 +1097,7 @@ impl AppUi {
             return;
         }
         {
-            let mut config = self.shared.config.lock().unwrap();
+            let mut config = lock(&self.shared.config);
             if config.game == game {
                 return;
             }
@@ -1117,7 +1127,7 @@ impl AppUi {
             return;
         };
         {
-            let mut config = self.shared.config.lock().unwrap();
+            let mut config = lock(&self.shared.config);
             config.proton_path = Some(proton.directory.clone());
         }
         self.save_config();
@@ -1131,7 +1141,7 @@ impl AppUi {
         }
         let rendering = crate::model::Rendering::from_index(index);
         {
-            let mut config = self.shared.config.lock().unwrap();
+            let mut config = lock(&self.shared.config);
             config.rendering = rendering;
         }
         self.save_config();
@@ -1141,7 +1151,7 @@ impl AppUi {
 
     fn set_overlay(&self, enabled: bool) {
         {
-            let mut config = self.shared.config.lock().unwrap();
+            let mut config = lock(&self.shared.config);
             config.enable_overlay = enabled;
         }
         self.ui.set_overlay_enabled(enabled);
@@ -1161,7 +1171,7 @@ impl AppUi {
         let rendering = crate::model::Rendering::from_index(self.ui.get_rendering_index());
 
         {
-            let mut config = self.shared.config.lock().unwrap();
+            let mut config = lock(&self.shared.config);
             let current_game = config.game;
             config.set_game_path(
                 current_game,
@@ -1196,7 +1206,7 @@ impl AppUi {
             return;
         }
         {
-            let mut config = self.shared.config.lock().unwrap();
+            let mut config = lock(&self.shared.config);
             let game = config.game;
             config.set_game_path(game, None);
             config.prefix_path = None;
@@ -1213,7 +1223,7 @@ impl AppUi {
         }
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
         {
-            let mut config = self.shared.config.lock().unwrap();
+            let mut config = lock(&self.shared.config);
             config.ets2_path = None;
             config.ats_path = None;
             config.prefix_path = None;
@@ -1229,9 +1239,8 @@ impl AppUi {
         if !url.starts_with("https://") {
             return;
         }
-        match Command::new("xdg-open").arg(url).spawn() {
-            Ok(_) => {}
-            Err(error) => self.log(format!("Could not open {url}: {error}")),
+        if let Err(error) = Command::new("xdg-open").arg(url).spawn() {
+            self.log(format!("Could not open {url}: {error}"));
         }
     }
 }
@@ -1258,30 +1267,32 @@ fn spawn_reader<R: Read + Send + 'static>(tx: Sender<Event>, reader: R) {
 }
 
 fn spawn_waiter(shared: Arc<Shared>, tx: Sender<Event>) {
-    thread::spawn(move || loop {
-        let status = {
-            let mut child = shared.child.lock().unwrap();
-            match child.as_mut() {
-                Some(child) => child.try_wait(),
-                None => break,
-            }
-        };
-        match status {
-            Ok(Some(status)) => {
-                shared.running.store(false, Ordering::SeqCst);
-                *shared.child.lock().unwrap() = None;
-                let _ = tx.send(Event::Running(false));
-                let _ = tx.send(Event::Log(format!("Game exited ({status})")));
-                break;
-            }
-            Ok(None) => thread::sleep(Duration::from_millis(300)),
-            Err(error) => {
-                shared.running.store(false, Ordering::SeqCst);
-                let _ = tx.send(Event::Log(format!(
-                    "Lost track of the game process: {error}"
-                )));
-                let _ = tx.send(Event::Running(false));
-                break;
+    thread::spawn(move || {
+        loop {
+            let status = {
+                let mut child = lock(&shared.child);
+                match child.as_mut() {
+                    Some(child) => child.try_wait(),
+                    None => break,
+                }
+            };
+            match status {
+                Ok(Some(status)) => {
+                    shared.running.store(false, Ordering::SeqCst);
+                    *lock(&shared.child) = None;
+                    let _ = tx.send(Event::Running(false));
+                    let _ = tx.send(Event::Log(format!("Game exited ({status})")));
+                    break;
+                }
+                Ok(None) => thread::sleep(Duration::from_millis(300)),
+                Err(error) => {
+                    shared.running.store(false, Ordering::SeqCst);
+                    let _ = tx.send(Event::Log(format!(
+                        "Lost track of the game process: {error}"
+                    )));
+                    let _ = tx.send(Event::Running(false));
+                    break;
+                }
             }
         }
     });

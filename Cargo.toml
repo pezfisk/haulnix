@@ -21,7 +21,7 @@ slint = { version = "1.19", default-features = false, features = [
     "renderer-femtovg",
     "renderer-software",
     "accessibility",
-    "compat-1-2",
+    "compat-1-18",
 ] }
 ureq = { version = "3", features = ["json"] }
 

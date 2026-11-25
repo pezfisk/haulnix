@@ -7,7 +7,7 @@ mod tmp;
 mod ui;
 mod util;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use std::process::Stdio;
 
 use crate::config::{AppPaths, Config};
@@ -289,11 +289,7 @@ fn print_command(paths: &AppPaths, config: &Config) -> Result<()> {
 }
 
 fn yes_no(value: bool) -> &'static str {
-    if value {
-        "yes"
-    } else {
-        "no"
-    }
+    if value { "yes" } else { "no" }
 }
 
 fn print_help() {
