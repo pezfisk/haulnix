@@ -254,7 +254,7 @@ impl AppUi {
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
         self.save_config();
         self.mod_game.set(None);
-        self.ui.set_page(0);
+        self.ui.set_page(AppPage::Home);
         self.refresh_local();
         self.start_mod_check();
         self.log(format!("Switched to {}", game.display_name()));

@@ -76,6 +76,26 @@ fn server_game_kind(game: &str) -> GameKind {
     }
 }
 
+/// Map the legacy `TRUCKERSMP_LINUX_PAGE` index to a page, keeping the
+/// previous clamping behaviour for out-of-range values.
+fn page_from_index(index: i32) -> AppPage {
+    match index.clamp(0, 3) {
+        0 => AppPage::Home,
+        1 => AppPage::Servers,
+        2 => AppPage::Settings,
+        _ => AppPage::Logs,
+    }
+}
+
+/// Map the legacy `TRUCKERSMP_LINUX_FILTER` index to a server filter.
+fn server_filter_from_index(index: i32) -> ServerFilter {
+    match index.clamp(0, 2) {
+        0 => ServerFilter::All,
+        1 => ServerFilter::Ets2,
+        _ => ServerFilter::Ats,
+    }
+}
+
 struct Shared {
     paths: AppPaths,
     config: Mutex<Config>,
@@ -198,12 +218,12 @@ pub fn run(game: Option<Game>) -> Result<()> {
     if let Ok(page) = std::env::var("TRUCKERSMP_LINUX_PAGE")
         && let Ok(page) = page.parse::<i32>()
     {
-        app.ui.set_page(page.clamp(0, 3));
+        app.ui.set_page(page_from_index(page));
     }
     if let Ok(filter) = std::env::var("TRUCKERSMP_LINUX_FILTER")
         && let Ok(filter) = filter.parse::<i32>()
     {
-        app.ui.set_server_filter(filter.clamp(0, 2));
+        app.ui.set_server_filter(server_filter_from_index(filter));
     }
 
     #[cfg(debug_assertions)]

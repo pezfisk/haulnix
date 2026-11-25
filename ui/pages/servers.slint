@@ -1,17 +1,17 @@
 // Servers: the full TruckersMP board, with per-game filtering.
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { GameKind, ServerInfo } from "../types.slint";
+import { GameKind, ServerFilter, ServerInfo } from "../types.slint";
 import { GhostButton, Panel, Segment, ServerRow } from "../widgets.slint";
 
 export component ServersPage inherits VerticalLayout {
     in property <[ServerInfo]> servers: [];
-    in property <int> server-filter: 0;
+    in property <ServerFilter> server-filter: ServerFilter.all;
     in property <int> online-servers: 0;
     in property <int> online-ets2: 0;
     in property <int> online-ats: 0;
 
-    callback filter-selected(int);
+    callback filter-selected(ServerFilter);
     callback servers-refresh();
 
     padding: 26px;
@@ -51,18 +51,18 @@ export component ServersPage inherits VerticalLayout {
                 padding: 2px;
                 Segment {
                     label: "All";
-                    selected: root.server-filter == 0;
-                    clicked => { root.filter-selected(0); }
+                    selected: root.server-filter == ServerFilter.all;
+                    clicked => { root.filter-selected(ServerFilter.all); }
                 }
                 Segment {
                     label: "ETS2";
-                    selected: root.server-filter == 1;
-                    clicked => { root.filter-selected(1); }
+                    selected: root.server-filter == ServerFilter.ets2;
+                    clicked => { root.filter-selected(ServerFilter.ets2); }
                 }
                 Segment {
                     label: "ATS";
-                    selected: root.server-filter == 2;
-                    clicked => { root.filter-selected(2); }
+                    selected: root.server-filter == ServerFilter.ats;
+                    clicked => { root.filter-selected(ServerFilter.ats); }
                 }
             }
         }
@@ -172,9 +172,9 @@ export component ServersPage inherits VerticalLayout {
                 VerticalLayout {
                     for s in root.servers : ServerRow {
                         info: s;
-                        visible: root.server-filter == 0
-                            || (root.server-filter == 1 && s.kind == GameKind.ets2)
-                            || (root.server-filter == 2 && s.kind == GameKind.ats);
+                        visible: root.server-filter == ServerFilter.all
+                            || (root.server-filter == ServerFilter.ets2 && s.kind == GameKind.ets2)
+                            || (root.server-filter == ServerFilter.ats && s.kind == GameKind.ats);
                     }
                 }
             }

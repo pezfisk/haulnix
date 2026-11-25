@@ -1,7 +1,7 @@
 // Home: the launch block, launcher/licence status rows, notice and server status.
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { ServerInfo } from "../types.slint";
+import { AppPage, ServerInfo } from "../types.slint";
 import { GhostButton, LaunchButton, Panel, ServerLine, StatusRow } from "../widgets.slint";
 
 export component HomePage inherits HorizontalLayout {
@@ -31,7 +31,7 @@ export component HomePage inherits HorizontalLayout {
     callback check-clicked();
     callback refresh-clicked();
     callback servers-refresh();
-    callback page-selected(int);
+    callback page-selected(AppPage);
 
     property <bool> play-blocked: root.play-ready && !root.steam-running && !root.running && !root.busy;
     property <bool> launch-active: root.primary-enabled && !root.play-blocked;
@@ -121,7 +121,7 @@ export component HomePage inherits HorizontalLayout {
             }
             GhostButton {
                 label: "Open log";
-                clicked => { root.page-selected(3); }
+                clicked => { root.page-selected(AppPage.logs); }
             }
         }
     }
@@ -193,7 +193,7 @@ export component HomePage inherits HorizontalLayout {
                     Rectangle { horizontal-stretch: 1; }
                     GhostButton {
                         label: "All servers";
-                        clicked => { root.page-selected(1); }
+                        clicked => { root.page-selected(AppPage.servers); }
                     }
                 }
 
