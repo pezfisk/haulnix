@@ -7,3 +7,5 @@
 /.appimage-tools
 *.AppImage
 /.appimage-build
+
+__pycache__/
