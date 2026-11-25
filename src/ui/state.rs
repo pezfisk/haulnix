@@ -8,8 +8,15 @@ use crate::util;
 use super::*;
 
 impl AppUi {
-    pub(super) fn config(&self) -> Config {
+    pub(super) fn config(&self) -> Arc<Config> {
         lock(&self.shared.config).clone()
+    }
+
+    /// Update the shared config in place, cloning it only when a snapshot
+    /// returned by `config` is still alive.
+    pub(super) fn with_config_mut<R>(&self, update: impl FnOnce(&mut Config) -> R) -> R {
+        let mut guard = lock(&self.shared.config);
+        update(Arc::make_mut(&mut guard))
     }
 
     pub(super) fn save_config(&self) {
@@ -25,7 +32,7 @@ impl AppUi {
     }
 
     pub(super) fn append_activity(&self, message: &str) {
-        let mut text = self.ui.get_activity().to_string();
+        let mut text = self.activity.borrow_mut();
         if !text.is_empty() {
             text.push('\n');
         }
@@ -40,13 +47,18 @@ impl AppUi {
             }
             text.replace_range(..start, "");
         }
-        self.ui.set_activity(text.into());
+        self.ui.set_activity(text.as_str().into());
+    }
+
+    pub(super) fn clear_activity(&self) {
+        self.activity.borrow_mut().clear();
+        self.ui.set_activity("".into());
     }
 
     pub(super) fn refresh_local(&self) {
         let detection = detect::detect();
         let config = self.config();
-        let paths = self.shared.paths.clone();
+        let paths = &self.shared.paths;
         let game = config.game;
 
         let install = config
@@ -72,7 +84,7 @@ impl AppUi {
                     .join(game.app_id().to_string())
             });
 
-        let mod_dir = config.mod_dir(&paths);
+        let mod_dir = config.mod_dir(paths);
         let core_present = tmp::local_mod_present(&mod_dir, game);
         if self.mod_game.get() != Some(game) {
             self.mod_game.set(Some(game));

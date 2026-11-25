@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread;
 
@@ -125,10 +126,10 @@ impl AppUi {
             return;
         }
         let config = self.config();
-        let paths = self.shared.paths.clone();
-        let mod_dir = config.mod_dir(&paths);
+        let paths = &self.shared.paths;
+        let mod_dir = config.mod_dir(paths);
 
-        let resolved = match runtime::resolve(&config, &paths) {
+        let resolved = match runtime::resolve(&config, paths) {
             Ok(resolved) => resolved,
             Err(error) => {
                 self.log(format!("Cannot start the game: {error:#}"));
@@ -146,8 +147,8 @@ impl AppUi {
             }
         };
 
-        let options = resolved.launch_options(&config, mod_dir);
-        self.last_options.replace(Some(options.clone()));
+        let options = Arc::new(resolved.launch_options(&config, mod_dir));
+        self.last_options.replace(Some(Arc::clone(&options)));
         let cache_dir = paths.data_dir.join("dlls");
         let flatpak = options.flatpak;
         self.shared.busy.store(true, Ordering::SeqCst);
@@ -244,12 +245,16 @@ impl AppUi {
             self.log("Finish the current operation before switching games");
             return;
         }
-        {
-            let mut config = lock(&self.shared.config);
+        let changed = self.with_config_mut(|config| {
             if config.game == game {
-                return;
+                false
+            } else {
+                config.game = game;
+                true
             }
-            config.game = game;
+        });
+        if !changed {
+            return;
         }
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
         self.save_config();
@@ -274,10 +279,7 @@ impl AppUi {
         let Some(proton) = proton else {
             return;
         };
-        {
-            let mut config = lock(&self.shared.config);
-            config.proton_path = Some(proton.directory.clone());
-        }
+        self.with_config_mut(|config| config.proton_path = Some(proton.directory.clone()));
         self.save_config();
         self.refresh_local();
         self.log(format!("Selected Proton: {}", proton.name));
@@ -288,20 +290,14 @@ impl AppUi {
             return;
         }
         let rendering = crate::model::Rendering::from_index(index);
-        {
-            let mut config = lock(&self.shared.config);
-            config.rendering = rendering;
-        }
+        self.with_config_mut(|config| config.rendering = rendering);
         self.save_config();
         self.refresh_local();
         self.log(format!("Rendering backend: {}", rendering.label()));
     }
 
     pub(super) fn set_overlay(&self, enabled: bool) {
-        {
-            let mut config = lock(&self.shared.config);
-            config.enable_overlay = enabled;
-        }
+        self.with_config_mut(|config| config.enable_overlay = enabled);
         self.ui.set_overlay_enabled(enabled);
         self.save_config();
     }
@@ -317,9 +313,9 @@ impl AppUi {
         let mod_dir = self.ui.get_settings_mod_dir().to_string();
         let extra_args = self.ui.get_settings_extra_args().to_string();
         let rendering = crate::model::Rendering::from_index(self.ui.get_rendering_index());
+        let overlay = self.ui.get_overlay_enabled();
 
-        {
-            let mut config = lock(&self.shared.config);
+        self.with_config_mut(|config| {
             let current_game = config.game;
             config.set_game_path(
                 current_game,
@@ -341,8 +337,8 @@ impl AppUi {
             };
             config.extra_args = extra_args;
             config.rendering = rendering;
-            config.enable_overlay = self.ui.get_overlay_enabled();
-        }
+            config.enable_overlay = overlay;
+        });
         self.save_config();
         self.refresh_local();
         self.log("Settings saved");
@@ -353,13 +349,12 @@ impl AppUi {
         if self.shared.busy.load(Ordering::SeqCst) || self.shared.running.load(Ordering::SeqCst) {
             return;
         }
-        {
-            let mut config = lock(&self.shared.config);
+        self.with_config_mut(|config| {
             let game = config.game;
             config.set_game_path(game, None);
             config.prefix_path = None;
             config.proton_path = None;
-        }
+        });
         self.save_config();
         self.refresh_local();
         self.log("Reset paths to automatic detection");
@@ -370,14 +365,13 @@ impl AppUi {
             return;
         }
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
-        {
-            let mut config = lock(&self.shared.config);
+        self.with_config_mut(|config| {
             config.ets2_path = None;
             config.ats_path = None;
             config.prefix_path = None;
             config.mod_dir = None;
             config.proton_path = None;
-        }
+        });
         self.save_config();
         self.refresh_local();
         self.log("Reset all path overrides");

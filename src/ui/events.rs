@@ -99,7 +99,7 @@ impl AppUi {
         let app = weak.clone();
         self.ui.on_clear_log(move || {
             if let Some(app) = app.upgrade() {
-                app.ui.set_activity("".into());
+                app.clear_activity();
             }
         });
         let app = weak;

@@ -98,7 +98,7 @@ fn server_filter_from_index(index: i32) -> ServerFilter {
 
 struct Shared {
     paths: AppPaths,
-    config: Mutex<Config>,
+    config: Mutex<Arc<Config>>,
     busy: AtomicBool,
     running: AtomicBool,
     child: Mutex<Option<Child>>,
@@ -133,8 +133,9 @@ struct AppUi {
     mod_state: Cell<ModState>,
     mod_game: Cell<Option<Game>>,
     pending_play: Cell<bool>,
-    last_options: RefCell<Option<LaunchOptions>>,
+    last_options: RefCell<Option<Arc<LaunchOptions>>>,
     last_steam_check: Cell<Instant>,
+    activity: RefCell<String>,
     tx: Sender<Event>,
     rx: RefCell<Receiver<Event>>,
     timer: RefCell<Option<Timer>>,
@@ -173,7 +174,7 @@ pub fn run(game: Option<Game>) -> Result<()> {
     let (tx, rx) = mpsc::channel();
     let shared = Arc::new(Shared {
         paths: paths.clone(),
-        config: Mutex::new(config),
+        config: Mutex::new(Arc::new(config)),
         busy: AtomicBool::new(false),
         running: AtomicBool::new(false),
         child: Mutex::new(None),
@@ -191,6 +192,7 @@ pub fn run(game: Option<Game>) -> Result<()> {
         pending_play: Cell::new(false),
         last_options: RefCell::new(None),
         last_steam_check: Cell::new(Instant::now()),
+        activity: RefCell::new(String::new()),
         tx,
         rx: RefCell::new(rx),
         timer: RefCell::new(None),
