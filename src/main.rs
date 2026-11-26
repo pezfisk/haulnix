@@ -80,28 +80,52 @@ fn check(game: Option<Game>) -> Result<()> {
     let (paths, config) = load(game)?;
     let detection = detect::detect();
     let game = config.game;
+    let install = selected_install(&config, &detection, game);
 
     println!("TruckersMP Linux {}", env!("CARGO_PKG_VERSION"));
     println!("Data directory: {}", paths.data_dir.display());
     println!("Configuration: {}", paths.config_file.display());
+    println!("Selected game: {}", game.display_name());
     println!();
 
     match &detection.steam {
         Some(steam) => {
-            println!("Steam root: {}", steam.root.display());
-            if steam.flatpak {
-                println!("Steam installation: Flatpak (com.valvesoftware.Steam)");
+            let selected_root = install
+                .as_ref()
+                .map(|install| steam.root_for_path(&install.path))
+                .unwrap_or_else(|| steam.root.clone());
+            let flatpak = detect::Steam::is_flatpak_root(&selected_root);
+            println!("Steam root: {}", selected_root.display());
+            println!(
+                "Steam installation: {}",
+                if flatpak {
+                    "Flatpak (com.valvesoftware.Steam)"
+                } else {
+                    "native"
+                }
+            );
+            if let Some(explicit) = &steam.explicit_root {
+                println!("STEAM_ROOT override: {}", explicit.display());
             }
             if steam.roots.len() > 1 {
                 println!("Other Steam roots:");
-                for root in steam.roots.iter().skip(1) {
+                for root in steam.roots.iter().filter(|root| **root != selected_root) {
                     println!("  {}", root.display());
                 }
             }
             println!("Steam running: {}", yes_no(detection.steam_running));
             println!("Libraries:");
             for library in &steam.libraries {
-                println!("  {}", library.display());
+                println!(
+                    "  {}{}  (root: {})",
+                    if library.root == selected_root {
+                        "* "
+                    } else {
+                        "  "
+                    },
+                    library.path.display(),
+                    library.root.display()
+                );
             }
         }
         None => println!("Steam: NOT FOUND"),
@@ -109,10 +133,12 @@ fn check(game: Option<Game>) -> Result<()> {
     println!();
 
     for candidate in Game::ALL {
-        match detection.game(candidate) {
+        let configured = config.game_path(candidate);
+        let install = selected_install(&config, &detection, candidate);
+        match install {
             Some(install) => {
                 println!(
-                    "{}: {} (Windows build: {}{})",
+                    "{}: {} (Windows build: {}{}{})",
                     candidate.short_name(),
                     install.path.display(),
                     yes_no(install.windows_ready),
@@ -120,8 +146,26 @@ fn check(game: Option<Game>) -> Result<()> {
                         .build_id
                         .as_ref()
                         .map(|build| format!(", build {build}"))
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    if configured.is_some() {
+                        ", configured path"
+                    } else {
+                        ", detected"
+                    }
                 );
+            }
+            None if configured.is_some() => {
+                println!(
+                    "{}: configured path does not exist: {}",
+                    candidate.short_name(),
+                    configured.unwrap().display()
+                );
+                if let Some(detected) = detection.game(candidate) {
+                    println!(
+                        "  detected installation (override is not usable): {}",
+                        detected.path.display()
+                    );
+                }
             }
             None => println!("{}: not found", candidate.short_name()),
         }
@@ -145,6 +189,23 @@ fn check(game: Option<Game>) -> Result<()> {
             proton.version
         );
     }
+    if let Some(path) = &config.proton_path {
+        match detect::proton_from_directory(path) {
+            Some(proton) => println!(
+                "Selected Proton path: {} ({}, {})",
+                path.display(),
+                proton.name,
+                proton.version
+            ),
+            None => println!(
+                "Selected Proton path: {} (no Proton installation found there)",
+                path.display()
+            ),
+        }
+    }
+    if let Some(index) = recommended {
+        println!("Recommended Proton: {}", detection.protons[index].name);
+    }
     println!();
 
     let mod_dir = config.mod_dir(&paths);
@@ -163,11 +224,40 @@ fn check(game: Option<Game>) -> Result<()> {
     } else {
         println!("{} core DLL: no", game.short_name());
     }
-    if let Some(prefix) = detection.steam_prefix(game) {
-        println!("Game Steam prefix: {}", prefix.display());
-    }
+
+    let install_path = install.as_ref().map(|install| install.path.as_path());
+    let (prefix, source) = if let Some(prefix) = &config.prefix_path {
+        (prefix.clone(), "configured override")
+    } else if let Some(prefix) = detection.steam_prefix_for(game, install_path) {
+        (prefix, "Steam compatdata")
+    } else {
+        (
+            paths
+                .data_dir
+                .join("prefix")
+                .join(game.app_id().to_string()),
+            "launcher default",
+        )
+    };
+    println!("Effective Proton prefix: {} ({source})", prefix.display());
+    println!(
+        "STEAM_COMPAT_DATA_PATH: {}",
+        launch::prefix_parent(&prefix).display()
+    );
 
     Ok(())
+}
+
+fn selected_install(
+    config: &Config,
+    detection: &detect::Detection,
+    game: Game,
+) -> Option<detect::GameInstall> {
+    match config.game_path(game) {
+        Some(path) if path.is_dir() => Some(detect::inspect_game_dir(game, path)),
+        Some(_) => None,
+        None => detection.game(game).cloned(),
+    }
 }
 
 fn update(paths: &AppPaths, config: &Config) -> Result<()> {
@@ -223,13 +313,14 @@ fn print_command(paths: &AppPaths, config: &Config) -> Result<()> {
     }
     println!("{}", launch::describe(&options, &injector)?);
     println!();
-    println!(
-        "STEAM_COMPAT_CLIENT_INSTALL_PATH={}",
-        resolved.steam_root.display()
-    );
-    println!("STEAM_COMPAT_DATA_PATH={}", resolved.prefix.display());
-    println!("SteamAppId={}", config.game.app_id());
-    println!("SteamGameId={}", config.game.app_id());
+
+    let environment = launch::launch_environment(&options);
+    for name in environment.removed() {
+        println!("unset {name}");
+    }
+    for (name, value) in environment.variables() {
+        println!("{name}={}", shell_words::quote(value));
+    }
     Ok(())
 }
 

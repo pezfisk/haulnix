@@ -72,9 +72,12 @@ OPTIONS:
         --check             Print installation diagnostics and exit
         --update            Install or update the TruckersMP client and exit
         --launch            Update the client, start the game and wait
-        --dry-run           With --launch, print the Proton command and exit
+        --dry-run           With --launch, print the Proton command, environment and exit
     -h, --help              Show this help
     -V, --version           Show the version
+
+ENVIRONMENT:
+    STEAM_ROOT              Use this Steam installation instead of auto-detection
 
 Without an action the graphical launcher is opened. The Windows build of the
 game must be installed through Steam Play, and Proton 9 or 8 is recommended.
