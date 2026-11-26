@@ -88,7 +88,10 @@ impl AppUi {
         let prefix = config
             .prefix_path
             .clone()
-            .or_else(|| detection.steam_prefix(game))
+            .or_else(|| {
+                detection
+                    .steam_prefix_for(game, install.as_ref().map(|install| install.path.as_path()))
+            })
             .unwrap_or_else(|| {
                 paths
                     .data_dir
@@ -130,13 +133,14 @@ impl AppUi {
         self.ui.set_steam_running(detection.steam_running);
         // Flatpak Steam is started by the launcher itself, so a closed Steam
         // client must not block Play.
-        self.ui.set_steam_can_start(
-            detection
-                .steam
-                .as_ref()
-                .map(|steam| steam.flatpak)
-                .unwrap_or(false),
-        );
+        self.ui
+            .set_steam_can_start(detection.steam.as_ref().is_some_and(|steam| {
+                let root = install
+                    .as_ref()
+                    .map(|install| steam.root_for_path(&install.path))
+                    .unwrap_or_else(|| steam.root.clone());
+                detect::Steam::is_flatpak_root(&root)
+            }));
 
         self.refresh_mod_state_ui();
 
@@ -210,6 +214,7 @@ impl AppUi {
         let running = self.shared.running.load(Ordering::SeqCst);
         let game_ready = self.ui.get_game_ready();
         let proton_index = self.ui.get_proton_index();
+        let proton_found = self.ui.get_proton_found();
         let steam_running = self.ui.get_steam_running();
         let state = self.mod_state.get();
         let config = self.config();
@@ -234,7 +239,7 @@ impl AppUi {
                 "The Windows build of the game is missing. Enable Steam Play/Proton for the game in Steam once.",
             );
         }
-        if proton_index < 0 && game_ready {
+        if !proton_found && game_ready {
             notices.push("No Proton runtime was found. Install Proton 9.0 through Steam.");
         }
         if proton_major >= 11 {
@@ -266,7 +271,7 @@ impl AppUi {
                 "The Windows game build could not be located".to_string(),
                 false,
             )
-        } else if proton_index < 0 {
+        } else if !proton_found {
             (
                 "No Proton found",
                 false,

@@ -132,11 +132,6 @@ impl Detection {
             .position(|proton| proton.executable == path || proton.directory == path)
     }
 
-    pub fn steam_prefix(&self, game: Game) -> Option<PathBuf> {
-        let install = self.game(game).map(|install| install.path.as_path());
-        self.steam_prefix_for(game, install)
-    }
-
     /// Find the Proton prefix for a game, taking a configured install path into
     /// account.
     pub fn steam_prefix_for(&self, game: Game, install: Option<&Path>) -> Option<PathBuf> {
