@@ -19,7 +19,7 @@ selection happen inside the game, exactly as with the official Windows launcher.
   prefixes, and Proton/GE-Proton/CachyOS installations
 - Downloads and updates the official TruckersMP client files, verifying every
   file with its published MD5 checksum
-- Bundled 54 KiB Windows injector, built from source, so no Windows launcher is
+- Bundled Windows injector, built from source, so no Windows launcher is
   needed
 - Live TruckersMP server status from the public API
 - One-click **Install & Play**, per-game settings, activity log, and a headless
@@ -27,7 +27,7 @@ selection happen inside the game, exactly as with the official Windows launcher.
 - Sensible Linux defaults: Direct3D 11 with Microsoft's native shader compiler
   (required by the current TruckersMP overlay), `-nodstorage` (avoids a common
   Proton crash), and a recommendation for Proton 9/8
-- Nix flake, AppImage build script, and GitHub Actions AppImage workflow
+- Nix flake, AppImage build script, and a GitHub Actions release workflow
 
 ## Requirements
 
@@ -42,6 +42,8 @@ selection happen inside the game, exactly as with the official Windows launcher.
 - The launcher downloads Microsoft's native 64-bit `d3dcompiler_47.dll`
   (about 4.3 MiB) and verifies its MD5; the TruckersMP overlay needs it. The URL
   can be overridden with `TMP_D3DCOMPILER_URL`.
+- `xdg-utils` for the dashboard's **Open** button (`xdg-open`); it is a package
+  dependency of the DEB, RPM and Arch builds and is wrapped into the Nix package.
 - Steam running and signed in while playing (the game and the mod need it).
 
 The native Linux build of the game does **not** need to be running, but keeping
@@ -97,8 +99,8 @@ cargo build --release
 ### AppImage
 
 A portable AppImage can be built on Ubuntu 22.04 (older glibc, wider
-compatibility) or with the included GitHub Actions workflow
-(`.github/workflows/appimage.yml`):
+compatibility) or with the included GitHub Actions release workflow
+(`.github/workflows/build.yml`):
 
 ```bash
 sudo apt-get install build-essential pkg-config patchelf mingw-w64 \
@@ -118,17 +120,20 @@ nix develop .#appimage
 nix run .#build-appimage
 ```
 
-The script downloads the official `linuxdeploy` AppImage (which bundles its
-AppImage output plugin) into `.appimage-tools/`. On NixOS it runs that builder
-through `appimage-run`; on other systems it uses `APPIMAGE_EXTRACT_AND_RUN=1`
-when FUSE is unavailable.
+The script downloads the pinned `linuxdeploy` AppImage (which bundles its
+AppImage output plugin) into `.appimage-tools/` and verifies its SHA-256. Set
+`LINUXDEPLOY=/path/to/linuxdeploy` to use an existing copy, or override both
+`LINUXDEPLOY_URL` and `LINUXDEPLOY_SHA256` when updating the pin. On NixOS it
+runs that builder through `appimage-run`; on other systems it uses
+`APPIMAGE_EXTRACT_AND_RUN=1` when FUSE is unavailable.
 
 The result is `dist/TruckersMP-Linux-x86_64.AppImage`. A Nix-built AppImage
 contains Nix link paths and is intended for local testing on NixOS; the Ubuntu
 workflow produces the portable artifact.
 
 The AppImage bundles the launcher and its libraries, but **not** Steam, Proton,
-the game, GPU drivers, or `python3`; those must exist on the target machine.
+the game, GPU drivers, `python3`, or `xdg-utils`; those must exist on the target
+machine.
 
 ## Usage
 
@@ -142,7 +147,7 @@ to fix.
 truckersmp-linux --check                 # print detected paths, games and Proton versions
 truckersmp-linux --update --game ets2    # install/update the client files only
 truckersmp-linux --launch --game ets2    # update, start Proton, wait for exit
-truckersmp-linux --dry-run --game ets2   # print the exact Proton command and env
+truckersmp-linux --dry-run --game ets2   # print the resolved Proton command and environment
 truckersmp-linux --game ats              # open the UI for ATS
 truckersmp-linux --version
 ```
@@ -236,8 +241,8 @@ The launcher now refuses to start the game unless the core DLL is a valid
 64-bit Windows PE and the injector successfully loads it. If you still get a
 plain single-player launch, check the activity log and:
 
-- Re-run **Install / update client** so all 176 official files (about 740 MiB)
-  are present and checksum-verified.
+- Re-run **Install / update client** so every official client file is present
+  and checksum-verified.
 - Make sure the selected Proton is 9 or 8, keep the rendering backend on
   **Direct3D 11**, and start Steam before playing. The launcher installs the
   native 64-bit `d3dcompiler_47.dll` automatically; Proton's vkd3d shader
@@ -254,16 +259,6 @@ plain single-player launch, check the activity log and:
 Install Proton 9.0 in Steam: *Library → Tools → Proton 9.0*. Then open the game
 once with Steam Play forced on, so the Windows depot is downloaded and the
 prefix is created. Press **Refresh** in the launcher.
-
-**Game starts but TruckersMP does not appear**
-
-- Make sure the selected Proton is 9.0 or 8.0, not 11/Experimental.
-- Keep the rendering backend on **Direct3D 11**. The launcher installs the
-  native shader compiler needed by the TruckersMP overlay. OpenGL is a
-  compatibility fallback and may fail with the current client.
-- Start Steam first and confirm you are signed in.
-- Look at `~/.local/share/truckersmp-linux/logs/launcher.log` and at the game's
-  `Documents/ETS2MP/Logs` inside the Proton prefix.
 
 **Crash mentioning `dstorage.dll`**
 
@@ -286,13 +281,16 @@ native build alongside the Windows one.
 
 ```
 src/
-  main.rs      CLI entry point
-  ui.rs        Slint UI bridge, worker threads, state
+  main.rs      CLI entry point and the check/update/launch flows
+  cli.rs       command-line parsing and help text
+  model.rs     Game, rendering and shared model types
+  config.rs    XDG paths and JSON settings
   detect.rs    Steam libraries, game installs, Proton versions
   runtime.rs   resolves the final game/Proton/prefix combination
-  tmp.rs       TruckersMP API, file manifest, MD5 downloads
   launch.rs    Proton command, injector, wineserver handling
-  config.rs    XDG paths and JSON settings
+  util.rs      logging and formatting helpers
+  tmp/         TruckersMP API, file manifest and MD5 downloads
+  ui/          Slint UI bridge, actions, events, state and workers
 ui/
   app.slint    window shell, rail, game switch and page routing
   theme.slint  shared colour tokens

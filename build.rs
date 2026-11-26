@@ -5,8 +5,10 @@ use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-changed=ui");
+    println!("cargo:rerun-if-changed=assets");
     println!("cargo:rerun-if-changed=injector/inject.c");
     println!("cargo:rerun-if-env-changed=MINGW_CC");
+    println!("cargo:rerun-if-env-changed=MINGW_LDFLAGS");
     println!("cargo:rerun-if-env-changed=TMP_INJECTOR_EXE");
 
     slint_build::compile("ui/app.slint").expect("failed to compile ui/app.slint");
@@ -28,7 +30,6 @@ fn build_injector() {
                 prebuilt.display()
             )
         });
-        println!("cargo:rustc-env=TMP_INJECTOR_EXE={}", out_exe.display());
         return;
     }
 
@@ -58,9 +59,7 @@ fn build_injector() {
     let status = command.status();
 
     match status {
-        Ok(s) if s.success() => {
-            println!("cargo:rustc-env=TMP_INJECTOR_EXE={}", out_exe.display());
-        }
+        Ok(s) if s.success() => {}
         Ok(s) => panic!("{compiler} failed with status {s}"),
         Err(e) => panic!(
             "Could not build the Windows injector with {compiler}: {e}\n\n\

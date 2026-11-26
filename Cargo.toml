@@ -23,7 +23,7 @@ slint = { version = "1.19", default-features = false, features = [
     "accessibility",
     "compat-1-18",
 ] }
-ureq = { version = "3", features = ["json"] }
+ureq = "3"
 
 [build-dependencies]
 slint-build = "1.19"
@@ -41,7 +41,7 @@ license-file = ["LICENSE", "0"]
 extended-description = "A native Linux launcher for TruckersMP, the multiplayer mod for Euro Truck Simulator 2 and American Truck Simulator."
 # Slint's winit backend loads wayland/xkbcommon and the GL stack at runtime, so
 # dpkg-shlibdeps cannot detect them from the ELF headers alone.
-depends = "$auto, libfontconfig1, libfreetype6, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libx11-6, libxcursor1, libxi6, libxrandr2, libxinerama1, python3"
+depends = "$auto, libfontconfig1, libfreetype6, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libx11-6, libxcursor1, libxi6, libxrandr2, libxinerama1, python3, xdg-utils"
 assets = [
     ["target/release/truckersmp-linux", "usr/bin/", "755"],
     ["assets/truckersmp-linux.desktop", "usr/share/applications/", "644"],
@@ -74,3 +74,4 @@ libXi = "*"
 libXrandr = "*"
 libXinerama = "*"
 python3 = "*"
+xdg-utils = "*"

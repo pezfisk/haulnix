@@ -1,0 +1,57 @@
+# PKGBUILD for a local/CI build of the launcher from the current checkout.
+#
+# Usage (from the repository root):
+#   cp scripts/PKGBUILD PKGBUILD
+#   VERSION=0.1.0 PROJECT_ROOT="$PWD" PKGDEST="$PWD/dist" \
+#     makepkg --nodeps --cleanbuild
+#   rm PKGBUILD
+#
+# The release workflow runs this as an unprivileged user, because makepkg
+# refuses to run as root. `PROJECT_ROOT` points at the checkout and
+# `PKGDEST`/`BUILDDIR` keep the output and temporary trees out of the source.
+
+pkgname=truckersmp-linux
+pkgver=${VERSION:?VERSION must be set}
+pkgrel=1
+pkgdesc='Native Linux launcher for TruckersMP (ETS2/ATS multiplayer)'
+arch=('x86_64')
+url='https://github.com/pezfisk/truckersmp-linux'
+license=('MIT')
+depends=(
+  'glibc'
+  'fontconfig'
+  'freetype2'
+  'mesa'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+  'wayland'
+  'libx11'
+  'libxcursor'
+  'libxi'
+  'libxrandr'
+  'libxinerama'
+  'python'
+  'xdg-utils'
+)
+makedepends=('cargo' 'rust' 'mingw-w64-gcc')
+# The release profile already strips the binary and enables thin LTO; keep
+# makepkg from adding its own flags and from emitting a separate debug package.
+options=('!strip' '!debug' '!lto')
+source=()
+sha256sums=()
+
+build() {
+  cd "${PROJECT_ROOT:?PROJECT_ROOT must be set}"
+  cargo build --release --locked
+}
+
+package() {
+  cd "${PROJECT_ROOT:?PROJECT_ROOT must be set}"
+  install -Dm755 target/release/truckersmp-linux \
+    "$pkgdir/usr/bin/truckersmp-linux"
+  install -Dm644 assets/truckersmp-linux.desktop \
+    "$pkgdir/usr/share/applications/truckersmp-linux.desktop"
+  install -Dm644 assets/truckersmp-linux.png \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/truckersmp-linux.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -3,7 +3,7 @@
 # Build a portable TruckersMP Linux AppImage.
 #
 # For a portable artifact, build on Ubuntu 22.04 (or the GitHub workflow).
-# The Nix dev shell `nix develop .#appimage` provides linuxdeploy and all other
+# The Nix dev shell `nix develop .#appimage` provides appimage-run and the other
 # tools for a local build, but a Nix-built binary carries Nix link paths.
 set -euo pipefail
 
@@ -38,17 +38,36 @@ mkdir -p "$DIST" "$TOOLS"
 export APPIMAGE_EXTRACT_AND_RUN=1
 
 # linuxdeploy is shipped as an AppImage and bundles its appimage output plugin.
-# An explicit LINUXDEPLOY override wins; otherwise fetch the official AppImage.
-# On NixOS, run it through appimage-run so its FHS dependencies are available.
+# An explicit LINUXDEPLOY override wins; otherwise fetch the pinned release
+# below. Release builds should keep the URL and SHA-256 in sync; set both to
+# each other, or override both, when updating the pin.
+DEFAULT_LINUXDEPLOY_URL="https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage"
+DEFAULT_LINUXDEPLOY_SHA256="c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d"
+
 LINUXDEPLOY="${LINUXDEPLOY:-}"
 if [ -z "$LINUXDEPLOY" ]; then
     LINUXDEPLOY_APPIMAGE="$TOOLS/linuxdeploy-x86_64.AppImage"
+    LINUXDEPLOY_URL="${LINUXDEPLOY_URL:-$DEFAULT_LINUXDEPLOY_URL}"
+    if [ -z "${LINUXDEPLOY_SHA256:-}" ] \
+        && [ "$LINUXDEPLOY_URL" = "$DEFAULT_LINUXDEPLOY_URL" ]; then
+        LINUXDEPLOY_SHA256="$DEFAULT_LINUXDEPLOY_SHA256"
+    fi
+    LINUXDEPLOY_SHA256="${LINUXDEPLOY_SHA256:-}"
     if [ ! -x "$LINUXDEPLOY_APPIMAGE" ]; then
         need curl "install curl, or provide LINUXDEPLOY=/path/to/linuxdeploy"
-        echo "Downloading linuxdeploy…"
-        curl -fsSL -o "$LINUXDEPLOY_APPIMAGE" \
-            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+        echo "Downloading linuxdeploy from $LINUXDEPLOY_URL…"
+        curl -fsSL -o "$LINUXDEPLOY_APPIMAGE" "$LINUXDEPLOY_URL"
         chmod +x "$LINUXDEPLOY_APPIMAGE"
+    fi
+    if [ -n "$LINUXDEPLOY_SHA256" ]; then
+        need sha256sum "install coreutils"
+        if ! printf '%s  %s\n' "$LINUXDEPLOY_SHA256" "$LINUXDEPLOY_APPIMAGE" \
+            | sha256sum -c -; then
+            echo "error: linuxdeploy checksum mismatch; remove $LINUXDEPLOY_APPIMAGE and retry" >&2
+            exit 1
+        fi
+    else
+        echo "warning: LINUXDEPLOY_SHA256 is not set; $LINUXDEPLOY_APPIMAGE is not verified" >&2
     fi
     if command -v appimage-run >/dev/null 2>&1; then
         LINUXDEPLOY_WRAPPER="$TOOLS/linuxdeploy"
@@ -131,6 +150,6 @@ mv "$OUTPUT" "$DIST/${APP_NAME}-x86_64.AppImage"
 echo
 echo "Created $DIST/${APP_NAME}-x86_64.AppImage"
 echo
-echo "Requirements on the target machine: Steam, a Proton installation, and"
-echo "python3 (Proton's launcher script uses it). The AppImage does not bundle"
-echo "Steam, Proton, the game, or GPU drivers."
+echo "Requirements on the target machine: Steam, a Proton installation,"
+echo "python3 (Proton's launcher script uses it) and xdg-utils (xdg-open)."
+echo "The AppImage does not bundle Steam, Proton, the game, or GPU drivers."

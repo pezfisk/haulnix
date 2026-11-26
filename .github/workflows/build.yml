@@ -11,10 +11,13 @@ permissions:
 
 env:
   APP_NAME: TruckersMP-Linux
-  BINARY_NAME: truckersmp-linux
   CARGO_TERM_COLOR: always
 
 jobs:
+  check:
+    name: Quality checks
+    uses: ./.github/workflows/ci.yml
+
   version:
     name: Determine version
     runs-on: ubuntu-22.04
@@ -41,7 +44,7 @@ jobs:
 
   build-deb:
     name: Build DEB package
-    needs: version
+    needs: [version, check]
     runs-on: ubuntu-22.04
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -62,7 +65,7 @@ jobs:
             libxinerama-dev librsvg2-bin
 
       - name: Install cargo-deb
-        run: cargo install cargo-deb
+        run: cargo install cargo-deb --version 3.8.0
 
       - name: Build release binary
         run: cargo build --release --locked
@@ -85,7 +88,7 @@ jobs:
 
   build-rpm:
     name: Build RPM package
-    needs: version
+    needs: [version, check]
     runs-on: ubuntu-22.04
     container:
       image: fedora:latest
@@ -112,7 +115,7 @@ jobs:
         run: echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Install cargo-generate-rpm
-        run: cargo install cargo-generate-rpm
+        run: cargo install cargo-generate-rpm --version 0.21.1
 
       - name: Build release binary
         run: cargo build --release --locked
@@ -135,7 +138,7 @@ jobs:
 
   build-arch:
     name: Build Arch package
-    needs: version
+    needs: [version, check]
     runs-on: ubuntu-22.04
     container:
       image: archlinux:latest
@@ -148,61 +151,39 @@ jobs:
           pacman -S --noconfirm \
             base-devel git rust cargo mingw-w64-gcc \
             fontconfig freetype2 mesa libxkbcommon libxkbcommon-x11 wayland \
-            libx11 libxcursor libxi libxrandr libxinerama python \
+            libx11 libxcursor libxi libxrandr libxinerama python xdg-utils \
             zstd libarchive
 
       - uses: actions/checkout@v4
 
-      - name: Build release binary
-        run: cargo build --release --locked
-
-      - name: Package with makepkg-style metadata
+      - name: Build Arch package with makepkg
         run: |
           VERSION="${VERSION#v}"
-          PKGDIR=pkg
-          rm -rf "$PKGDIR"
-          mkdir -p \
-            "$PKGDIR/usr/bin" \
-            "$PKGDIR/usr/share/applications" \
-            "$PKGDIR/usr/share/icons/hicolor/256x256/apps"
-
-          install -Dm755 "target/release/$BINARY_NAME" \
-            "$PKGDIR/usr/bin/$BINARY_NAME"
-          install -Dm644 assets/truckersmp-linux.desktop \
-            "$PKGDIR/usr/share/applications/truckersmp-linux.desktop"
-          install -Dm644 assets/truckersmp-linux.png \
-            "$PKGDIR/usr/share/icons/hicolor/256x256/apps/truckersmp-linux.png"
-
-          SIZE="$(du -sb "$PKGDIR/usr" | cut -f1)"
-
-          cat > "$PKGDIR/.PKGINFO" <<EOF
-          pkgname = truckersmp-linux
-          pkgbase = truckersmp-linux
-          pkgver = ${VERSION}-1
-          pkgdesc = Native Linux launcher for TruckersMP (ETS2/ATS multiplayer)
-          arch = x86_64
-          size = ${SIZE}
-          license = MIT
-          depend = glibc
-          depend = fontconfig
-          depend = freetype2
-          depend = mesa
-          depend = libxkbcommon
-          depend = libxkbcommon-x11
-          depend = wayland
-          depend = libx11
-          depend = libxcursor
-          depend = libxi
-          depend = libxrandr
-          depend = libxinerama
-          depend = python
-          builddate = $(date +%s)
-          packager = GitHub Actions
-          EOF
-
-          mkdir -p dist
-          bsdtar --zstd -cf "dist/${{ env.APP_NAME }}-x86_64.pkg.tar.zst" \
-            -C "$PKGDIR" .PKGINFO usr
+          # makepkg refuses to run as root, which container jobs use by default,
+          # and requires the PKGBUILD in the working directory.
+          useradd -m builder
+          cp scripts/PKGBUILD PKGBUILD
+          mkdir -p dist .makepkg
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          su builder -c "
+            cd '$GITHUB_WORKSPACE' &&
+            VERSION='$VERSION' \
+            PROJECT_ROOT='$GITHUB_WORKSPACE' \
+            PKGDEST='$GITHUB_WORKSPACE/dist' \
+            BUILDDIR='$GITHUB_WORKSPACE/.makepkg' \
+            makepkg --noconfirm --nodeps --clean --cleanbuild \
+              -p '$GITHUB_WORKSPACE/PKGBUILD'
+          "
+          rm -f PKGBUILD
+          PKG_FILE=$(find dist -maxdepth 1 -name '*.pkg.tar.zst' | head -1)
+          if [ -z "$PKG_FILE" ]; then
+            echo "::error::makepkg did not produce a package"
+            exit 1
+          fi
+          mv "$PKG_FILE" "dist/${{ env.APP_NAME }}-x86_64.pkg.tar.zst"
+          # make sure the metadata that makepkg normally generates is present
+          bsdtar -tf "dist/${{ env.APP_NAME }}-x86_64.pkg.tar.zst" | grep -qx '.BUILDINFO'
+          bsdtar -tf "dist/${{ env.APP_NAME }}-x86_64.pkg.tar.zst" | grep -qx '.MTREE'
 
       - name: Upload Arch artifact
         uses: actions/upload-artifact@v4
@@ -213,7 +194,7 @@ jobs:
 
   build-appimage:
     name: Build AppImage
-    needs: version
+    needs: [version, check]
     # Ubuntu 22.04 has an older glibc, so the AppImage runs on more distros.
     runs-on: ubuntu-22.04
     env:

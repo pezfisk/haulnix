@@ -42,7 +42,11 @@
                   "result"
                   ".git"
                   ".direnv"
-                ]);
+                  "dist"
+                  "AppDir"
+                ])
+                && !(pkgs.lib.hasPrefix ".appimage-" base)
+                && !(pkgs.lib.hasSuffix ".AppImage" base);
             };
             cargoLock.lockFile = ./Cargo.lock;
             checkType = "debug";
