@@ -14,6 +14,54 @@ The GUI, Wine/Proton, and Flatpak flows were not exercised in this environment.
 Those findings come from code inspection and should be smoke-tested on a real
 system before release.
 
+## Fix status (2026-11-26)
+
+A first pass fixed the highest-impact items in separate worktrees and merged
+them into `main`:
+
+| Item | Status | Commit / note |
+|---|---|---|
+| P1-01 | Fixed | `69a6736` (Flatpak-aware Play gate) |
+| P1-02 | Fixed, needs desktop smoke test | `4706643` (library→root ownership) |
+| P1-03 | Fixed | `69a6736` (auto vs explicit game path) |
+| P1-04 | Fixed | `69a6736` (transient status override) |
+| P1-05 | Fixed | `69a6736` (reset mod state + fresh check) |
+| P1-06 | Fixed | `3fd04d7` (Windows argument quoting) |
+| P1-07 | Partially fixed, needs live Flatpak test | `4706643`; python3 remains a hard sandbox requirement; login heuristics unverified |
+| P1-08 | Fixed | `4706643` (shared launch environment; effective prefix) |
+| P1-09 | Fixed | `69a6736` (stopping busy state) |
+| P1-10 | Open | Manifest still unused; full re-hash and stale-file cleanup remain |
+| P2-01 | Fixed | `69a6736` + `0f3030a` |
+| P2-02 | Fixed | `4706643` |
+| P2-03 | Partially fixed | `69a6736`; in-flight guard, not request sequencing; a hung request blocks refreshes |
+| P2-04 | Open | No DNS timeout; HTTP port still defaults to 443 |
+| P2-05 | Open | No inter-process lock |
+| P2-06 | Partially fixed | `6ad668c` adds `xdg-utils`; `open_url` still does not reap its child |
+| P2-07 | Fixed, needs SteamAPI smoke test | `4706643` unifies launch environment |
+| P2-08 | Open | Injector still relies on implicit Wine path mapping |
+| P2-09 | Partially fixed | `3fd04d7` adds quiet mode, but the launcher does not set it yet |
+| P2-10 | Fixed | `6ad668c` |
+| P2-11 | Fixed | `6ad668c` |
+| P2-12 | Open | No response size limits |
+| P2-13 | Open | MD5 and third-party d3dcompiler source remain |
+| P2-14 | Open | No fsync/backup for config |
+| P2-15 | Open | Non-UTF-8 temp path and URL encoding |
+| P3-01 | Fixed | `6ad668c` (CI quality job) |
+| P3-02 | Fixed in CI config, needs real CI run | `6ad668c` (PKGBUILD/makepkg) |
+| P3-03 | Fixed | `6ad668c` (pinned LinuxDeploy + SHA-256) |
+| P3-04 | Open | Third-party license notices still missing |
+| P3-05 | Fixed | `6ad668c` |
+| P3-06 | Fixed | `69a6736` (min sizes, shorter default height) |
+| P3-07 | Open | Fonts still assumed |
+| P3-08 | Fixed | `69a6736` |
+| P3-09 | Fixed | `69a6736` |
+| P3-10 | Open | Pedantic Clippy items remain |
+| P3-11 | Improved | 7 → 15 unit tests; no UI/Flatpak tests |
+| P3-12 | Fixed | `6ad668c` (duplicate AppImage workflow removed) |
+| P3-13 | Fixed | `6ad668c` (Nix source filter) |
+
+
+
 Severity:
 
 - **P1** — user-visible bug or likely failed launch / data loss
