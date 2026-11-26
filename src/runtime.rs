@@ -79,13 +79,16 @@ pub fn resolve(config: &Config, paths: &AppPaths) -> Result<Resolved> {
     })
     .context("no Proton installation was found. Install Proton 9.0 from Steam first.")?;
 
-    let steam_root = steam.root.clone();
-    let flatpak = steam.flatpak;
+    // Use the root that owns the selected installation, not simply the first
+    // detected root. This keeps a game in a Flatpak library inside the Flatpak
+    // sandbox even when native Steam is also installed.
+    let steam_root = steam.root_for_path(&install.path);
+    let flatpak = detect::Steam::is_flatpak_root(&steam_root);
 
     let prefix = config
         .prefix_path
         .clone()
-        .or_else(|| detection.steam_prefix(game))
+        .or_else(|| detection.steam_prefix_for(game, Some(&install.path)))
         .unwrap_or_else(|| {
             paths
                 .data_dir

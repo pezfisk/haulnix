@@ -6,14 +6,83 @@ use crate::model::Game;
 
 #[derive(Clone, Debug)]
 pub struct Steam {
-    /// The Steam installation used for `STEAM_COMPAT_CLIENT_INSTALL_PATH`.
+    /// The default Steam installation. This is `STEAM_ROOT` when it is set,
+    /// otherwise the first detected root.
     pub root: PathBuf,
     /// Every Steam root that was found (native, Flatpak, legacy paths).
     pub roots: Vec<PathBuf>,
-    /// Every library folder, including the root library.
-    pub libraries: Vec<PathBuf>,
-    /// Whether this is the Flatpak build of Steam.
-    pub flatpak: bool,
+    /// Every library folder, including the root library, with the root that
+    /// owns it.
+    pub libraries: Vec<SteamLibrary>,
+    /// An explicit `STEAM_ROOT`, which takes priority over detected roots.
+    pub explicit_root: Option<PathBuf>,
+}
+
+/// A Steam library and the Steam root that declared it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SteamLibrary {
+    pub path: PathBuf,
+    pub root: PathBuf,
+}
+
+impl Steam {
+    /// Whether a Steam root is the Flatpak build of Steam.
+    pub fn is_flatpak_root(root: &Path) -> bool {
+        root.components()
+            .any(|part| part.as_os_str() == "com.valvesoftware.Steam")
+    }
+
+    /// The Steam root that should be used for a game installed at `path`.
+    ///
+    /// An explicit `STEAM_ROOT` always wins, so users can force the Steam
+    /// installation used for `STEAM_COMPAT_CLIENT_INSTALL_PATH`. Otherwise the
+    /// library with the longest matching path decides, which keeps a game in a
+    /// secondary (possibly Flatpak) library with its owning root.
+    pub fn root_for_path(&self, path: &Path) -> PathBuf {
+        if let Some(root) = &self.explicit_root {
+            return root.clone();
+        }
+
+        let path = normalize_path(path);
+        let mut best: Option<(&SteamLibrary, usize)> = None;
+        for library in &self.libraries {
+            let library_path = normalize_path(&library.path);
+            if path.starts_with(&library_path) {
+                let depth = library_path.components().count();
+                if best.is_none_or(|(_, best_depth)| depth > best_depth) {
+                    best = Some((library, depth));
+                }
+            }
+        }
+        best.map(|(library, _)| library.root.clone())
+            .unwrap_or_else(|| self.root.clone())
+    }
+
+    /// Find the Proton prefix for a game, preferring the library that owns the
+    /// selected installation.
+    pub fn prefix_for_path(&self, game: Game, install: Option<&Path>) -> Option<PathBuf> {
+        let preferred_root = install.map(|path| self.root_for_path(path));
+        let mut libraries: Vec<&SteamLibrary> = self.libraries.iter().collect();
+        if let Some(root) = &preferred_root {
+            libraries.sort_by_key(|library| u8::from(&library.root != root));
+        }
+
+        for library in libraries {
+            let compatdata = library
+                .path
+                .join("steamapps")
+                .join("compatdata")
+                .join(game.app_id().to_string());
+            if compatdata.join("pfx").is_dir() {
+                return Some(compatdata);
+            }
+        }
+        None
+    }
+}
+
+fn normalize_path(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 #[derive(Clone, Debug)]
@@ -64,34 +133,31 @@ impl Detection {
     }
 
     pub fn steam_prefix(&self, game: Game) -> Option<PathBuf> {
-        let steam = self.steam.as_ref()?;
-        for library in &steam.libraries {
-            let compatdata = library
-                .join("steamapps")
-                .join("compatdata")
-                .join(game.app_id().to_string());
-            if compatdata.join("pfx").is_dir() {
-                return Some(compatdata);
-            }
-        }
-        None
+        let install = self.game(game).map(|install| install.path.as_path());
+        self.steam_prefix_for(game, install)
+    }
+
+    /// Find the Proton prefix for a game, taking a configured install path into
+    /// account.
+    pub fn steam_prefix_for(&self, game: Game, install: Option<&Path>) -> Option<PathBuf> {
+        self.steam.as_ref()?.prefix_for_path(game, install)
     }
 }
 
 pub fn detect() -> Detection {
-    let roots = steam_roots();
-    let steam = roots.first().cloned().map(|root| {
+    let (roots, explicit_root) = steam_roots();
+    let steam = if roots.is_empty() {
+        None
+    } else {
         let libraries = steam_libraries(&roots);
-        let flatpak = root
-            .components()
-            .any(|part| part.as_os_str() == "com.valvesoftware.Steam");
-        Steam {
+        let root = explicit_root.clone().unwrap_or_else(|| roots[0].clone());
+        Some(Steam {
             root,
             roots: roots.clone(),
             libraries,
-            flatpak,
-        }
-    });
+            explicit_root,
+        })
+    };
 
     let mut games = Vec::new();
     let mut protons = Vec::new();
@@ -112,12 +178,17 @@ pub fn detect() -> Detection {
     }
 }
 
-fn steam_roots() -> Vec<PathBuf> {
+fn steam_roots() -> (Vec<PathBuf>, Option<PathBuf>) {
     let home = dirs::home_dir();
     let mut candidates = Vec::new();
 
-    if let Some(value) = std::env::var_os("STEAM_ROOT") {
-        candidates.push(PathBuf::from(value));
+    let explicit_root = std::env::var_os("STEAM_ROOT")
+        .map(PathBuf::from)
+        .filter(|path| path.join("steamapps").is_dir())
+        .map(|path| fs::canonicalize(&path).unwrap_or(path));
+
+    if let Some(explicit_root) = &explicit_root {
+        candidates.push(explicit_root.clone());
     }
     if let Some(home) = &home {
         candidates.extend([
@@ -145,28 +216,28 @@ fn steam_roots() -> Vec<PathBuf> {
         }
     }
 
-    // Put the conventional native installation first so that
+    // Keep an explicit STEAM_ROOT first and put the conventional native
+    // installation before other detected roots so that
     // STEAM_COMPAT_CLIENT_INSTALL_PATH points at the one Steam actually uses.
+    let explicit = explicit_root.as_ref();
     result.sort_by_key(|path| {
-        let conventional = path.ends_with("Steam") && !path.to_string_lossy().contains(".var/app");
-        if conventional { 0 } else { 1 }
+        if explicit == Some(path) {
+            0
+        } else if path.ends_with("Steam") && !path.to_string_lossy().contains(".var/app") {
+            1
+        } else {
+            2
+        }
     });
-    result
+    (result, explicit_root)
 }
 
-fn steam_libraries(roots: &[PathBuf]) -> Vec<PathBuf> {
+fn steam_libraries(roots: &[PathBuf]) -> Vec<SteamLibrary> {
     let mut seen = HashSet::new();
     let mut libraries = Vec::new();
 
-    let mut add = |path: PathBuf| {
-        let canonical = fs::canonicalize(&path).unwrap_or(path);
-        if canonical.join("steamapps").is_dir() && seen.insert(canonical.clone()) {
-            libraries.push(canonical);
-        }
-    };
-
     for root in roots {
-        add(root.clone());
+        add_library(&mut libraries, &mut seen, root.clone(), root);
 
         for relative in [
             "steamapps/libraryfolders.vdf",
@@ -184,13 +255,28 @@ fn steam_libraries(roots: &[PathBuf]) -> Vec<PathBuf> {
                     } else {
                         root.join(path)
                     };
-                    add(path);
+                    add_library(&mut libraries, &mut seen, path, root);
                 }
             }
         }
     }
 
     libraries
+}
+
+fn add_library(
+    libraries: &mut Vec<SteamLibrary>,
+    seen: &mut HashSet<PathBuf>,
+    path: PathBuf,
+    root: &Path,
+) {
+    let canonical = fs::canonicalize(&path).unwrap_or(path);
+    if canonical.join("steamapps").is_dir() && seen.insert(canonical.clone()) {
+        libraries.push(SteamLibrary {
+            path: canonical,
+            root: root.to_path_buf(),
+        });
+    }
 }
 
 fn vdf_path_value(line: &str) -> Option<String> {
@@ -229,7 +315,7 @@ fn find_game(steam: &Steam, game: Game) -> Option<GameInstall> {
     let mut fallback: Option<GameInstall> = None;
 
     for library in &steam.libraries {
-        let steamapps = library.join("steamapps");
+        let steamapps = library.path.join("steamapps");
         let directory = steamapps.join("common").join(game.steam_dir_name());
         if !directory.is_dir() {
             continue;
@@ -283,7 +369,7 @@ fn find_protons(steam: &Steam) -> Vec<Proton> {
         directories.push(root.join("compatibilitytools.d"));
     }
     for library in &steam.libraries {
-        directories.push(library.join("steamapps").join("common"));
+        directories.push(library.path.join("steamapps").join("common"));
     }
     if let Some(home) = dirs::home_dir() {
         directories.push(home.join(".local/share/Steam/compatibilitytools.d"));
@@ -338,30 +424,21 @@ fn find_protons(steam: &Steam) -> Vec<Proton> {
     protons
 }
 
-/// Build a Proton entry for a directory chosen manually in the settings.
-pub fn proton_from_directory(directory: &Path) -> Option<Proton> {
-    let executable = if directory.is_file() {
-        directory.to_path_buf()
-    } else {
-        proton_executable(directory)?
-    };
-    let directory = if directory.is_file() {
-        directory.parent().unwrap_or(directory).to_path_buf()
-    } else {
-        directory.to_path_buf()
-    };
-    let canonical = fs::canonicalize(&directory).unwrap_or(directory);
-    let name = canonical
+/// Build a Proton entry for a path chosen manually in the settings. The path
+/// may be the Proton root, a directory inside it, or the `proton` executable.
+pub fn proton_from_directory(path: &Path) -> Option<Proton> {
+    let (directory, executable) = proton_root(path)?;
+    let name = directory
         .file_name()
         .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_else(|| canonical.to_string_lossy().to_string());
-    let version = read_proton_version(&canonical).unwrap_or_else(|| name.clone());
+        .unwrap_or_else(|| directory.to_string_lossy().to_string());
+    let version = read_proton_version(&directory).unwrap_or_else(|| name.clone());
     let (major, minor) = parse_version(&version)
         .or_else(|| parse_version(&name))
         .unwrap_or((None, None));
     let mut proton = Proton {
         name,
-        directory: canonical,
+        directory,
         executable,
         version,
         major,
@@ -371,10 +448,48 @@ pub fn proton_from_directory(directory: &Path) -> Option<Proton> {
     Some(proton)
 }
 
+/// Walk up from `path` to the real Proton root. This matters when the user
+/// picked `.../files/bin/proton`: `Proton.directory` must be the directory that
+/// contains `files/`, not `.../files/bin`.
+fn proton_root(path: &Path) -> Option<(PathBuf, PathBuf)> {
+    let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let is_file = canonical.is_file();
+    let start = if is_file {
+        if canonical.file_name().map(|name| name == "proton") != Some(true) {
+            return None;
+        }
+        canonical.parent()?.to_path_buf()
+    } else if canonical.is_dir() {
+        canonical.clone()
+    } else {
+        return None;
+    };
+
+    for candidate in start.ancestors() {
+        let Some(executable) = proton_root_executable(candidate) else {
+            continue;
+        };
+        if !is_file || canonical.starts_with(candidate) {
+            return Some((candidate.to_path_buf(), executable));
+        }
+    }
+    None
+}
+
+/// A Proton root has either `files/` or the old `dist/` layout. Requiring one
+/// of them keeps `.../files/bin` from being mistaken for the root.
+fn proton_root_executable(directory: &Path) -> Option<PathBuf> {
+    if !(directory.join("files").is_dir() || directory.join("dist").is_dir()) {
+        return None;
+    }
+    proton_executable(directory)
+}
+
 fn proton_executable(directory: &Path) -> Option<PathBuf> {
     [
         directory.join("proton"),
         directory.join("files").join("bin").join("proton"),
+        directory.join("dist").join("bin").join("proton"),
     ]
     .into_iter()
     .find(|candidate| candidate.is_file())
@@ -456,6 +571,103 @@ fn proton_score(proton: &Proton, minor: Option<u32>) -> i32 {
     base + minor + bonus
 }
 
+/// Find the Steam account that was used most recently. Steam sets
+/// `SteamAppUser` for games it starts; setting it ourselves keeps native and
+/// Flatpak launches consistent.
+pub fn active_steam_user(root: &Path) -> Option<String> {
+    let text = fs::read_to_string(root.join("config").join("loginusers.vdf")).ok()?;
+    let users = parse_login_users(&text);
+    users
+        .iter()
+        .find(|user| user.most_recent)
+        .or_else(|| users.iter().max_by_key(|user| user.timestamp))
+        .and_then(|user| user.account_name.clone())
+}
+
+#[derive(Debug, Default)]
+struct LoginUser {
+    account_name: Option<String>,
+    most_recent: bool,
+    timestamp: u64,
+}
+
+fn parse_login_users(text: &str) -> Vec<LoginUser> {
+    let mut users = Vec::new();
+    let mut current: Option<LoginUser> = None;
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed == "{" {
+            continue;
+        }
+        if trimmed == "}" {
+            if let Some(user) = current.take()
+                && user.account_name.is_some()
+            {
+                users.push(user);
+            }
+            continue;
+        }
+
+        let tokens = vdf_tokens(trimmed);
+        match tokens.as_slice() {
+            [key] => {
+                if key.len() >= 15 && key.chars().all(|ch| ch.is_ascii_digit()) {
+                    if let Some(user) = current.take()
+                        && user.account_name.is_some()
+                    {
+                        users.push(user);
+                    }
+                    current = Some(LoginUser::default());
+                }
+            }
+            [key, value, ..] => {
+                let Some(user) = current.as_mut() else {
+                    continue;
+                };
+                match key.as_str() {
+                    "AccountName" => user.account_name = Some(value.clone()),
+                    "MostRecent" => user.most_recent = value == "1",
+                    "Timestamp" => user.timestamp = value.parse().unwrap_or(0),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(user) = current
+        && user.account_name.is_some()
+    {
+        users.push(user);
+    }
+    users
+}
+
+fn vdf_tokens(line: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut chars = line.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '"' {
+            continue;
+        }
+        let mut token = String::new();
+        while let Some(ch) = chars.next() {
+            match ch {
+                '"' => break,
+                '\\' => {
+                    if let Some(escaped) = chars.next() {
+                        token.push(escaped);
+                    }
+                }
+                other => token.push(other),
+            }
+        }
+        tokens.push(token);
+    }
+    tokens
+}
+
 pub fn steam_running() -> bool {
     let Ok(entries) = fs::read_dir("/proc") else {
         return false;
@@ -507,5 +719,108 @@ mod tests {
             Some("/home/me/Games/Steam".to_string())
         );
         assert_eq!(vdf_path_value("\"time\" \"123\""), None);
+    }
+
+    #[test]
+    fn associates_libraries_with_their_roots() {
+        let steam = Steam {
+            root: PathBuf::from("/native/Steam"),
+            roots: vec![
+                PathBuf::from("/native/Steam"),
+                PathBuf::from("/home/me/.var/app/com.valvesoftware.Steam/data/Steam"),
+            ],
+            libraries: vec![
+                SteamLibrary {
+                    path: PathBuf::from("/native/Steam"),
+                    root: PathBuf::from("/native/Steam"),
+                },
+                SteamLibrary {
+                    path: PathBuf::from("/flatpak/lib"),
+                    root: PathBuf::from("/home/me/.var/app/com.valvesoftware.Steam/data/Steam"),
+                },
+            ],
+            explicit_root: None,
+        };
+
+        assert_eq!(
+            steam.root_for_path(Path::new("/flatpak/lib/steamapps/common/Game")),
+            PathBuf::from("/home/me/.var/app/com.valvesoftware.Steam/data/Steam")
+        );
+        assert_eq!(
+            steam.root_for_path(Path::new("/native/Steam/steamapps/common/Game")),
+            PathBuf::from("/native/Steam")
+        );
+    }
+
+    #[test]
+    fn explicit_steam_root_wins() {
+        let steam = Steam {
+            root: PathBuf::from("/explicit"),
+            roots: vec![PathBuf::from("/explicit")],
+            libraries: vec![SteamLibrary {
+                path: PathBuf::from("/flatpak/lib"),
+                root: PathBuf::from("/flatpak"),
+            }],
+            explicit_root: Some(PathBuf::from("/explicit")),
+        };
+        assert_eq!(
+            steam.root_for_path(Path::new("/flatpak/lib/steamapps/common/Game")),
+            PathBuf::from("/explicit")
+        );
+    }
+
+    #[test]
+    fn detects_flatpak_roots() {
+        assert!(Steam::is_flatpak_root(Path::new(
+            "/home/me/.var/app/com.valvesoftware.Steam/data/Steam"
+        )));
+        assert!(!Steam::is_flatpak_root(Path::new(
+            "/home/me/.local/share/Steam"
+        )));
+    }
+
+    #[test]
+    fn finds_the_login_user() {
+        let text = r#"
+"users"
+{
+	"76561198000000001"
+	{
+		"AccountName"		"old"
+		"MostRecent"		"0"
+		"Timestamp"		"100"
+	}
+	"76561198000000002"
+	{
+		"AccountName"		"current"
+		"MostRecent"		"1"
+		"Timestamp"		"200"
+	}
+}
+"#;
+        let users = parse_login_users(text);
+        assert_eq!(users.len(), 2);
+        assert_eq!(users[1].account_name.as_deref(), Some("current"));
+        assert!(users[1].most_recent);
+    }
+
+    #[test]
+    fn finds_the_proton_root_behind_an_executable() {
+        let root = std::env::temp_dir().join(format!(
+            "truckersmp-proton-root-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("files").join("bin")).unwrap();
+        fs::write(root.join("proton"), "#!/bin/sh\n").unwrap();
+        fs::write(root.join("files").join("bin").join("proton"), "#!/bin/sh\n").unwrap();
+
+        let proton = proton_from_directory(&root.join("files").join("bin").join("proton"))
+            .expect("the executable should resolve to a Proton root");
+        assert_eq!(proton.directory, fs::canonicalize(&root).unwrap());
+        assert_eq!(proton.executable, root.join("proton"));
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

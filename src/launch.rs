@@ -4,8 +4,9 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
 
-use crate::detect::Proton;
+use crate::detect::{self, Proton};
 use crate::model::{Game, Rendering};
 use crate::tmp;
 
@@ -23,6 +24,87 @@ pub struct LaunchOptions {
     pub rendering: Rendering,
     pub extra_args: String,
     pub enable_overlay: bool,
+}
+
+/// The environment applied to the final Proton process. Diagnostics and the
+/// native/Flatpak launch paths all use this builder so they cannot drift.
+#[derive(Clone, Debug)]
+pub struct LaunchEnvironment {
+    variables: Vec<(String, String)>,
+    removed: Vec<&'static str>,
+}
+
+impl LaunchEnvironment {
+    pub fn variables(&self) -> &[(String, String)] {
+        &self.variables
+    }
+
+    pub fn removed(&self) -> &[&'static str] {
+        &self.removed
+    }
+
+    /// Apply the environment to a native Proton command. Removals run first so
+    /// a value such as `LD_PRELOAD` can be replaced deliberately.
+    pub fn apply(&self, command: &mut Command) {
+        for name in &self.removed {
+            command.env_remove(name);
+        }
+        for (name, value) in &self.variables {
+            command.env(name, value);
+        }
+    }
+}
+
+/// Variables that must not leak from the launcher's own runtime into Proton.
+const REMOVED_ENVIRONMENT: [&str; 4] =
+    ["LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "PYTHONPATH"];
+
+/// Build the environment for the game process. These variables mimic what
+/// Steam sets for games it launches, which Steamworks and Proton rely on, but
+/// they must not be applied to the Steam client or the Flatpak helper.
+pub fn launch_environment(options: &LaunchOptions) -> LaunchEnvironment {
+    let app_id = options.game.app_id().to_string();
+    let prefix = prefix_parent(&options.prefix);
+    let mut variables = vec![
+        (
+            "STEAM_COMPAT_CLIENT_INSTALL_PATH".to_string(),
+            options.steam_root.to_string_lossy().to_string(),
+        ),
+        (
+            "STEAM_COMPAT_DATA_PATH".to_string(),
+            prefix.to_string_lossy().to_string(),
+        ),
+        ("SteamAppId".to_string(), app_id.clone()),
+        ("SteamGameId".to_string(), app_id.clone()),
+        ("SteamAppID".to_string(), app_id.clone()),
+        ("SteamOverlayGameId".to_string(), app_id),
+        ("SteamClientLaunch".to_string(), "1".to_string()),
+        ("SteamEnv".to_string(), "1".to_string()),
+        ("PROTON_USE_WINED3D".to_string(), "0".to_string()),
+        ("WINEDLLOVERRIDES".to_string(), winedll_overrides()),
+    ];
+
+    if let Some(user) = detect::active_steam_user(&options.steam_root) {
+        variables.push(("SteamAppUser".to_string(), user));
+    }
+
+    if options.enable_overlay {
+        let overlay = options
+            .steam_root
+            .join("ubuntu12_64")
+            .join("gameoverlayrenderer.so");
+        if overlay.is_file() {
+            variables.push((
+                "LD_PRELOAD".to_string(),
+                overlay.to_string_lossy().to_string(),
+            ));
+        }
+    }
+
+    LaunchEnvironment {
+        variables,
+        removed: REMOVED_ENVIRONMENT.to_vec(),
+    }
 }
 
 /// Normalize a prefix path: Proton expects the directory that *contains* `pfx`.
@@ -84,22 +166,17 @@ fn initialize_prefix(options: &LaunchOptions) -> Result<()> {
     let prefix = prefix_parent(&options.prefix);
     fs::create_dir_all(&prefix)
         .with_context(|| format!("could not create {}", prefix.display()))?;
-    let app_id = options.game.app_id().to_string();
-    let status = Command::new(&options.proton.executable)
+    let mut command = Command::new(&options.proton.executable);
+    command
         .args(["run", "wineboot"])
         .current_dir(&options.game_dir)
-        .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", &options.steam_root)
-        .env("STEAM_COMPAT_DATA_PATH", &prefix)
-        .env("SteamAppId", &app_id)
-        .env("SteamGameId", &app_id)
-        .env("PROTON_USE_WINED3D", "0")
-        .env_remove("LD_LIBRARY_PATH")
-        .env_remove("LD_PRELOAD")
-        .env_remove("PYTHONHOME")
-        .env_remove("PYTHONPATH")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    launch_environment(options).apply(&mut command);
+    // Do not load the game overlay into wineboot.
+    command.env_remove("LD_PRELOAD");
+    let status = command
         .status()
         .context("could not run wineboot to initialize the Proton prefix")?;
     if !status.success() {
@@ -222,12 +299,15 @@ fn winedll_overrides() -> String {
 /// Build the `flatpak run` command that executes Proton inside the Flatpak
 /// sandbox. Steam's IPC is only visible inside that sandbox, so starting
 /// Steam and the game in the same sandbox is required for SteamAPI_Init().
+///
+/// Game-only environment is passed to the helper as arguments instead of
+/// `flatpak --env`, so Steam and the Python helper do not inherit
+/// `SteamAppId`, `WINEDLLOVERRIDES` or `LD_PRELOAD`.
 fn flatpak_arguments(
     options: &LaunchOptions,
     injector: &Path,
     helper: &Path,
 ) -> Result<Vec<String>> {
-    let app_id = options.game.app_id().to_string();
     let prefix = prefix_parent(&options.prefix);
     let mut arguments = vec![
         "run".to_string(),
@@ -245,53 +325,65 @@ fn flatpak_arguments(
     expose(&options.proton.directory, &mut arguments);
     expose(&prefix, &mut arguments);
     expose(&options.mod_dir, &mut arguments);
+    // The helper reads config/loginusers.vdf and Proton needs the overlay
+    // library from the Steam root.
+    expose(&options.steam_root, &mut arguments);
     if let Some(parent) = injector.parent() {
         expose(parent, &mut arguments);
     }
 
-    for (key, value) in [
-        (
-            "STEAM_COMPAT_CLIENT_INSTALL_PATH",
-            options.steam_root.to_string_lossy().to_string(),
-        ),
-        (
-            "STEAM_COMPAT_DATA_PATH",
-            prefix.to_string_lossy().to_string(),
-        ),
-        ("SteamAppId", app_id.clone()),
-        ("SteamGameId", app_id.clone()),
-        ("SteamAppID", app_id),
-        ("SteamClientLaunch", "1".to_string()),
-        ("SteamEnv", "1".to_string()),
-        ("PROTON_USE_WINED3D", "0".to_string()),
-        ("WINEDLLOVERRIDES", winedll_overrides()),
-    ] {
-        arguments.push(format!("--env={key}={value}"));
-    }
-
-    if options.enable_overlay {
-        let overlay = options
-            .steam_root
-            .join("ubuntu12_64")
-            .join("gameoverlayrenderer.so");
-        if overlay.is_file() {
-            arguments.push(format!("--env=LD_PRELOAD={}", overlay.display()));
-        }
-    }
-
     arguments.push(FLATPAK_APP_ID.to_string());
     arguments.push(helper.to_string_lossy().to_string());
+
+    let environment = launch_environment(options);
+    for (key, value) in environment.variables() {
+        arguments.push("--truckersmp-env".to_string());
+        arguments.push(format!("{key}={value}"));
+    }
+    for name in environment.removed() {
+        arguments.push("--truckersmp-unset".to_string());
+        arguments.push((*name).to_string());
+    }
+
+    arguments.push("--".to_string());
     arguments.push(options.proton.executable.to_string_lossy().to_string());
     arguments.extend(proton_arguments(options, injector)?);
     Ok(arguments)
 }
 
 fn build_flatpak_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
+    ensure_flatpak_python()?;
     let helper = prepare_flatpak_helper(&flatpak_helper_path(injector))?;
     let arguments = flatpak_arguments(options, injector, &helper)?;
     let mut command = Command::new("flatpak");
     command.args(&arguments).current_dir(&options.game_dir);
     Ok(command)
+}
+
+/// The helper is Python, and the host having `python3` does not mean the Steam
+/// Flatpak sandbox has it. Fail early with an actionable message instead of
+/// starting Steam and then reporting a confusing "command not found".
+fn ensure_flatpak_python() -> Result<()> {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    let available = *AVAILABLE.get_or_init(|| {
+        Command::new("flatpak")
+            .args(["run", "--command=python3", FLATPAK_APP_ID, "--version"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    });
+    if available {
+        Ok(())
+    } else {
+        bail!(
+            "the Flatpak build of Steam does not provide python3 inside its sandbox. \
+             TruckersMP cannot wait for Steam login without it; run Steam natively or use a \
+             Flatpak build that includes python3."
+        )
+    }
 }
 
 /// Stop the running Flatpak Steam client. The launcher starts it again inside
@@ -357,38 +449,10 @@ pub fn build_command(options: &LaunchOptions, injector: &Path) -> Result<Command
     }
 
     let arguments = proton_arguments(options, injector)?;
-    let app_id = options.game.app_id().to_string();
-    let overrides = winedll_overrides();
 
     let mut command = Command::new(&options.proton.executable);
-    command
-        .args(&arguments)
-        .current_dir(&options.game_dir)
-        .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", &options.steam_root)
-        .env("STEAM_COMPAT_DATA_PATH", &prefix)
-        .env("SteamAppId", &app_id)
-        .env("SteamGameId", &app_id)
-        .env("SteamAppID", &app_id)
-        .env("PROTON_USE_WINED3D", "0")
-        .env("WINEDLLOVERRIDES", overrides)
-        // The launcher's own runtime must not leak into Proton. In particular,
-        // an LD_LIBRARY_PATH from a Nix wrapper or a Flatpak environment can
-        // stop Proton from finding its own libraries.
-        .env_remove("LD_LIBRARY_PATH")
-        .env_remove("LD_PRELOAD")
-        .env_remove("PYTHONHOME")
-        .env_remove("PYTHONPATH");
-
-    if options.enable_overlay {
-        let overlay = options
-            .steam_root
-            .join("ubuntu12_64")
-            .join("gameoverlayrenderer.so");
-        if overlay.is_file() {
-            command.env("LD_PRELOAD", overlay);
-        }
-    }
-
+    command.args(&arguments).current_dir(&options.game_dir);
+    launch_environment(options).apply(&mut command);
     Ok(command)
 }
 
@@ -435,9 +499,125 @@ pub fn kill_wine(options: &LaunchOptions) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_pe64, prefix_parent};
+    use super::{LaunchOptions, flatpak_arguments, is_pe64, launch_environment, prefix_parent};
+    use crate::detect::Proton;
+    use crate::model::{Game, Rendering};
+    use std::collections::HashMap;
     use std::io::Write;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
+
+    fn test_options() -> LaunchOptions {
+        LaunchOptions {
+            proton: Proton {
+                name: "Proton 9.0".to_string(),
+                directory: PathBuf::from("/tmp/proton"),
+                executable: PathBuf::from("/tmp/proton/proton"),
+                version: "9.0".to_string(),
+                major: Some(9),
+                score: 1000,
+            },
+            game: Game::Ets2,
+            game_dir: PathBuf::from("/tmp/game"),
+            mod_dir: PathBuf::from("/tmp/mod"),
+            prefix: PathBuf::from("/tmp/prefix/pfx"),
+            steam_root: PathBuf::from("/tmp/steam-root"),
+            flatpak: false,
+            rendering: Rendering::Dx11,
+            extra_args: String::new(),
+            enable_overlay: false,
+        }
+    }
+
+    #[test]
+    fn launch_environment_uses_the_effective_prefix() {
+        let environment = launch_environment(&test_options());
+        let values: HashMap<_, _> = environment
+            .variables()
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+
+        assert_eq!(values["STEAM_COMPAT_DATA_PATH"], "/tmp/prefix");
+        assert_eq!(
+            values["STEAM_COMPAT_CLIENT_INSTALL_PATH"],
+            "/tmp/steam-root"
+        );
+        assert_eq!(values["SteamAppId"], "227300");
+        assert_eq!(values["SteamGameId"], "227300");
+        assert_eq!(values["SteamClientLaunch"], "1");
+        assert!(values["WINEDLLOVERRIDES"].contains("d3dcompiler_47=n,b"));
+        assert!(environment.removed().contains(&"LD_PRELOAD"));
+    }
+
+    #[test]
+    fn launch_environment_adds_login_and_overlay_values() {
+        let root = std::env::temp_dir().join(format!(
+            "truckersmp-launch-env-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        std::fs::create_dir_all(root.join("ubuntu12_64")).unwrap();
+        std::fs::write(
+            root.join("config").join("loginusers.vdf"),
+            "\"users\"\n{\n\t\"76561198000000002\"\n\t{\n\t\t\"AccountName\"\t\t\"trucker\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t}\n}\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("ubuntu12_64").join("gameoverlayrenderer.so"), b"").unwrap();
+
+        let mut options = test_options();
+        options.steam_root = root.clone();
+        options.enable_overlay = true;
+        let environment = launch_environment(&options);
+        let values: HashMap<_, _> = environment
+            .variables()
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+
+        assert_eq!(values["SteamAppUser"], "trucker");
+        assert_eq!(
+            values["LD_PRELOAD"],
+            root.join("ubuntu12_64")
+                .join("gameoverlayrenderer.so")
+                .to_string_lossy()
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn flatpak_passes_game_environment_to_the_helper() {
+        let arguments = flatpak_arguments(
+            &test_options(),
+            Path::new("/tmp/inject/truckersmp-inject.exe"),
+            Path::new("/tmp/inject/truckersmp-flatpak-helper.py"),
+        )
+        .unwrap();
+
+        assert!(
+            arguments
+                .iter()
+                .any(|argument| argument == "--filesystem=/tmp/steam-root")
+        );
+        assert!(
+            !arguments
+                .iter()
+                .any(|argument| argument.starts_with("--env="))
+        );
+        assert!(
+            arguments
+                .windows(2)
+                .any(|pair| { pair[0] == "--truckersmp-env" && pair[1] == "SteamAppId=227300" })
+        );
+        assert!(
+            arguments
+                .iter()
+                .any(|argument| argument == "--truckersmp-unset")
+        );
+        assert!(arguments.iter().any(|argument| argument == "--"));
+    }
 
     #[test]
     fn strips_pfx_from_a_prefix_path() {
