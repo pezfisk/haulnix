@@ -149,16 +149,20 @@ impl AppUi {
         match event {
             Event::Log(line) => self.log(line),
             Event::Status { text, fraction } => {
-                self.ui.set_status_line(text.into());
-                match fraction {
-                    Some(fraction) => self.ui.set_progress(fraction),
-                    None => self.ui.set_progress(-1.0),
+                // A transient error must not be replaced by an unrelated
+                // status event from a background worker.
+                if self.status_override.borrow().is_none() {
+                    self.ui.set_status_line(text.into());
+                    match fraction {
+                        Some(fraction) => self.ui.set_progress(fraction),
+                        None => self.ui.set_progress(-1.0),
+                    }
                 }
             }
             Event::Running(running) => {
                 self.shared.running.store(running, Ordering::SeqCst);
                 self.ui.set_running(running);
-                if !running {
+                if !running && !self.shared.stopping.load(Ordering::SeqCst) {
                     self.shared.busy.store(false, Ordering::SeqCst);
                     self.ui.set_busy(false);
                     self.ui.set_progress(-1.0);
@@ -169,14 +173,29 @@ impl AppUi {
                 self.show_mod_state(state);
                 self.refresh_status();
             }
-            Event::Servers(servers) => self.apply_servers(servers),
-            Event::ClientInfo(Ok(info)) => self.apply_client_info(info),
-            Event::ClientInfo(Err(error)) => {
-                self.log(format!("Could not query the TruckersMP API: {error}"));
-                self.refresh_status();
+            Event::Servers(result) => {
+                self.servers_in_flight.set(false);
+                match result {
+                    Ok(servers) => self.apply_servers(servers),
+                    Err(error) => {
+                        self.log(format!("Could not load the server list: {error}"));
+                        self.refresh_status();
+                    }
+                }
+            }
+            Event::ClientInfo(result) => {
+                self.client_info_in_flight.set(false);
+                match result {
+                    Ok(info) => self.apply_client_info(info),
+                    Err(error) => {
+                        self.log(format!("Could not query the TruckersMP API: {error}"));
+                        self.refresh_status();
+                    }
+                }
             }
             Event::SyncFinished(result) => self.finish_sync(result),
             Event::Launched(result) => self.finish_launch(result),
+            Event::Stopped => self.finish_stop(),
         }
     }
 

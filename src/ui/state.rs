@@ -56,6 +56,7 @@ impl AppUi {
     }
 
     pub(super) fn refresh_local(&self) {
+        self.clear_status_override();
         let detection = detect::detect();
         let config = self.config();
         let paths = &self.shared.paths;
@@ -66,12 +67,23 @@ impl AppUi {
             .map(|path| detect::inspect_game_dir(game, path))
             .or_else(|| detection.game(game).cloned());
 
-        let selected_proton_index = config
-            .proton_path
-            .as_ref()
-            .and_then(|path| detection.proton_by_path(path))
-            .or_else(|| detection.default_proton_index());
-        let proton = selected_proton_index.map(|index| detection.protons[index].clone());
+        let (proton_index, proton) = match config.proton_path.as_ref() {
+            Some(path) => match detection.proton_by_path(path) {
+                Some(index) => (Some(index), Some(detection.protons[index].clone())),
+                // Match `runtime::resolve`: a configured Proton outside the
+                // detected list is still valid and must be shown instead of
+                // silently falling back to the default.
+                None => (None, detect::proton_from_directory(path)),
+            },
+            None => (None, None),
+        };
+        let (proton_index, proton) = match proton {
+            Some(proton) => (proton_index, Some(proton)),
+            None => {
+                let index = detection.default_proton_index();
+                (index, index.map(|index| detection.protons[index].clone()))
+            }
+        };
 
         let prefix = config
             .prefix_path
@@ -116,6 +128,15 @@ impl AppUi {
         self.ui
             .set_effective_prefix(prefix.to_string_lossy().to_string().into());
         self.ui.set_steam_running(detection.steam_running);
+        // Flatpak Steam is started by the launcher itself, so a closed Steam
+        // client must not block Play.
+        self.ui.set_steam_can_start(
+            detection
+                .steam
+                .as_ref()
+                .map(|steam| steam.flatpak)
+                .unwrap_or(false),
+        );
 
         self.refresh_mod_state_ui();
 
@@ -131,19 +152,23 @@ impl AppUi {
             .collect();
         self.ui
             .set_protons(ModelRc::from(Rc::new(VecModel::from(proton_rows))));
-        self.ui.set_proton_index(
-            selected_proton_index
-                .map(|index| index as i32)
-                .unwrap_or(-1),
-        );
+        self.ui
+            .set_proton_index(proton_index.map(|index| index as i32).unwrap_or(-1));
 
-        self.ui.set_settings_game_path(
-            install
-                .as_ref()
-                .map(|install| install.path.to_string_lossy().to_string())
-                .unwrap_or_default()
-                .into(),
-        );
+        let game_path_override = config.game_path(game).is_some();
+        let game_path_display = install
+            .as_ref()
+            .map(|install| install.path.to_string_lossy().to_string())
+            .unwrap_or_default();
+        // Remember what was filled in automatically so `save_settings` can
+        // tell an explicit user edit from an untouched detected path.
+        self.settings_game_path_auto.replace(if game_path_override {
+            None
+        } else {
+            Some(game_path_display.clone())
+        });
+        self.ui.set_settings_game_path(game_path_display.into());
+        self.ui.set_game_path_is_auto(!game_path_override);
         self.ui.set_settings_prefix(
             config
                 .prefix_path
@@ -217,7 +242,7 @@ impl AppUi {
                 "Proton 11+ has known Steam IPC problems with TruckersMP; Proton 9 or 8 is recommended.",
             );
         }
-        if !steam_running && game_ready {
+        if !steam_running && game_ready && !self.ui.get_steam_can_start() {
             notices.push("Steam is not running. Start Steam and sign in before launching.");
         }
         if config.rendering == crate::model::Rendering::Gl {
@@ -287,6 +312,7 @@ impl AppUi {
         };
 
         if !busy {
+            let status = self.status_override.borrow().clone().unwrap_or(status);
             self.ui.set_status_line(status.into());
             if !running {
                 self.ui.set_progress(-1.0);
@@ -297,6 +323,18 @@ impl AppUi {
         self.ui.set_play_ready(play_ready);
         self.ui.set_busy(busy);
         self.ui.set_running(running);
+    }
+
+    /// Show a message that must survive the `refresh_status` calls triggered by
+    /// unrelated state changes (for example "Client update failed").
+    pub(super) fn set_status_override(&self, message: impl Into<String>) {
+        let message = message.into();
+        self.status_override.replace(Some(message.clone()));
+        self.ui.set_status_line(message.into());
+    }
+
+    pub(super) fn clear_status_override(&self) {
+        self.status_override.replace(None);
     }
 
     pub(super) fn show_mod_state(&self, state: ModState) {

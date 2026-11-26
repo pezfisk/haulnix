@@ -23,6 +23,9 @@ export component HomePage inherits HorizontalLayout {
     in property <bool> busy: false;
     in property <bool> running: false;
     in property <bool> steam-running: false;
+    // True when the launcher can start Steam itself (Flatpak), so a closed
+    // Steam client must not block Play.
+    in property <bool> steam-can-start: false;
     in property <[ServerInfo]> servers: [];
     in property <int> online-servers: 0;
     in property <string> notice: "";
@@ -33,7 +36,7 @@ export component HomePage inherits HorizontalLayout {
     callback servers-refresh();
     callback page-selected(AppPage);
 
-    property <bool> play-blocked: root.play-ready && !root.steam-running && !root.running && !root.busy;
+    property <bool> play-blocked: root.play-ready && !root.steam-running && !root.steam-can-start && !root.running && !root.busy;
     property <bool> launch-active: root.primary-enabled && !root.play-blocked;
     property <string> launch-label: root.play-blocked ? "Start Steam to play"
         : root.play-ready ? "Launch Game"
@@ -58,7 +61,7 @@ export component HomePage inherits HorizontalLayout {
     // ------------------------------------------------------------ left side
     VerticalLayout {
         horizontal-stretch: 1;
-        min-width: 540px;
+        min-width: 430px;
         cross-axis-alignment: stretch;
         alignment: start;
         spacing: 14px;

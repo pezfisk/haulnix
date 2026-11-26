@@ -73,6 +73,7 @@ export component SettingsPage inherits ScrollView {
     in property <int> rendering-index: 0;
     in-out property <bool> overlay-enabled: false;
     in-out property <string> settings-game-path: "";
+    in property <bool> game-path-is-auto: false;
     in-out property <string> settings-prefix: "";
     in-out property <string> settings-mod-dir: "";
     in-out property <string> settings-extra-args: "";
@@ -124,6 +125,11 @@ export component SettingsPage inherits ScrollView {
 
                 Field {
                     label: "Game directory";
+                    hint: root.game-path-is-auto
+                        ? (root.settings-game-path == ""
+                            ? "No installation was detected automatically. Enter the game directory to override."
+                            : "Detected automatically. Edit the field to set a permanent override.")
+                        : "Custom override. Clear the field to use automatic detection again.";
                     value <=> root.settings-game-path;
                 }
 
@@ -134,7 +140,7 @@ export component SettingsPage inherits ScrollView {
                         clicked => { root.detect-paths(); }
                     }
                     GhostButton {
-                        label: "Reset overrides";
+                        label: "Reset all path overrides";
                         clicked => { root.reset-paths(); }
                     }
                 }
@@ -260,7 +266,7 @@ export component SettingsPage inherits ScrollView {
                         Text { text: "Experimental; may be ignored outside Steam."; color: Theme.faint; font-size: 10px; }
                     }
                     Toggle {
-                        checked: root.overlay-enabled;
+                        checked <=> root.overlay-enabled;
                         toggled(v) => { root.overlay-toggled(v); }
                     }
                 }
@@ -341,10 +347,6 @@ export component SettingsPage inherits ScrollView {
                 vertical-alignment: center;
             }
             Rectangle { horizontal-stretch: 1; }
-            GhostButton {
-                label: "Reset overrides";
-                clicked => { root.reset-paths(); }
-            }
             Rectangle {
                 height: 34px;
                 width: 128px;

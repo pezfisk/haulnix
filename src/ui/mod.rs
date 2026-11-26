@@ -101,6 +101,8 @@ struct Shared {
     config: Mutex<Arc<Config>>,
     busy: AtomicBool,
     running: AtomicBool,
+    /// Set while a detached `kill_wine` call is still winding the game down.
+    stopping: AtomicBool,
     child: Mutex<Option<Child>>,
     mod_lock: Mutex<()>,
     generation: AtomicU64,
@@ -119,10 +121,11 @@ enum Event {
     Status { text: String, fraction: Option<f32> },
     Running(bool),
     ModState(ModState),
-    Servers(Vec<Server>),
+    Servers(std::result::Result<Vec<Server>, String>),
     ClientInfo(std::result::Result<tmp::ClientInfo, String>),
     SyncFinished(std::result::Result<SyncOutcome, String>),
     Launched(std::result::Result<Child, String>),
+    Stopped,
 }
 
 struct AppUi {
@@ -132,6 +135,14 @@ struct AppUi {
     remote: RefCell<Option<tmp::ClientInfo>>,
     mod_state: Cell<ModState>,
     mod_game: Cell<Option<Game>>,
+    /// The game path `refresh_local` filled in automatically. It is only
+    /// persisted when the user actually edits the field.
+    settings_game_path_auto: RefCell<Option<String>>,
+    /// A message such as "Client update failed" that must survive subsequent
+    /// `refresh_status` calls until the next user action replaces it.
+    status_override: RefCell<Option<String>>,
+    client_info_in_flight: Cell<bool>,
+    servers_in_flight: Cell<bool>,
     pending_play: Cell<bool>,
     last_options: RefCell<Option<Arc<LaunchOptions>>>,
     last_steam_check: Cell<Instant>,
@@ -177,6 +188,7 @@ pub fn run(game: Option<Game>) -> Result<()> {
         config: Mutex::new(Arc::new(config)),
         busy: AtomicBool::new(false),
         running: AtomicBool::new(false),
+        stopping: AtomicBool::new(false),
         child: Mutex::new(None),
         mod_lock: Mutex::new(()),
         generation: AtomicU64::new(0),
@@ -189,6 +201,10 @@ pub fn run(game: Option<Game>) -> Result<()> {
         remote: RefCell::new(None),
         mod_state: Cell::new(ModState::Unknown),
         mod_game: Cell::new(None),
+        settings_game_path_auto: RefCell::new(None),
+        status_override: RefCell::new(None),
+        client_info_in_flight: Cell::new(false),
+        servers_in_flight: Cell::new(false),
         pending_play: Cell::new(false),
         last_options: RefCell::new(None),
         last_steam_check: Cell::new(Instant::now()),
