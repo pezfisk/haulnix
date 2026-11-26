@@ -9,3 +9,6 @@
 /.appimage-build
 
 __pycache__/
+/.makepkg/
+/scripts/src/
+/scripts/pkg/
