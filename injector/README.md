@@ -25,7 +25,9 @@ mode is enabled, a message box.
 truckersmp-inject.exe <game-dir> <mod-dir> [game options...]
 ```
 
-`<game-dir>` and `<mod-dir>` are Windows paths. Each game option is forwarded
+`<game-dir>` and `<mod-dir>` are Windows paths. The launcher now converts its
+absolute Unix paths to explicit `Z:\...` paths instead of relying on Wine's
+implicit command-line translation. Each game option is forwarded
 with Windows command-line quoting, so arguments containing spaces, embedded
 quotes or backslashes survive the game's own parsing unchanged, and an empty
 argument stays empty. When no game options are supplied, the injector adds the
@@ -46,11 +48,12 @@ or `off` to suppress it:
 TRUCKERSMP_INJECTOR_QUIET=1
 ```
 
-Set the variable before starting the launcher so it is inherited by the
-Wine/Proton process. In quiet mode the log is still written, an additional
-UTF-8 copy is sent to stderr, and the injector returns a nonzero exit code on
-failure. The default (interactive) behavior is unchanged when the variable is
-unset.
+The launcher sets this in the game launch environment for every launch, so a
+CLI or headless start cannot block on a dialog. In quiet mode the log is still
+written, an additional UTF-8 copy is sent to stderr, and the injector returns a
+nonzero exit code on failure. When the injector is run by hand, setting the
+variable before starting it enables the same behavior; the default
+(interactive) behavior is unchanged when the variable is unset.
 
 Build manually:
 

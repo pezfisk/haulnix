@@ -4,7 +4,6 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::OnceLock;
 
 use crate::detect::{self, Proton};
 use crate::model::{Game, Rendering};
@@ -82,6 +81,9 @@ pub fn launch_environment(options: &LaunchOptions) -> LaunchEnvironment {
         ("SteamEnv".to_string(), "1".to_string()),
         ("PROTON_USE_WINED3D".to_string(), "0".to_string()),
         ("WINEDLLOVERRIDES".to_string(), winedll_overrides()),
+        // Fatal injector errors must not open a modal message box when the
+        // launcher runs without an interactive desktop.
+        ("TRUCKERSMP_INJECTOR_QUIET".to_string(), "1".to_string()),
     ];
 
     if let Some(user) = detect::active_steam_user(&options.steam_root) {
@@ -235,10 +237,11 @@ pub fn is_pe64(path: &Path) -> bool {
 }
 
 const FLATPAK_APP_ID: &str = "com.valvesoftware.Steam";
-const FLATPAK_HELPER: &str = include_str!("flatpak_helper.py");
+const FLATPAK_HELPER: &str = include_str!("flatpak_helper.sh");
 
-/// Install the helper that starts Steam inside the Flatpak sandbox and waits
-/// for login before running Proton.
+/// Install the POSIX shell helper that starts Steam inside the Flatpak sandbox
+/// and waits for login before running Proton. The helper is run with
+/// `flatpak run --command=sh`, so it does not need Python or an executable bit.
 pub fn prepare_flatpak_helper(destination: &Path) -> Result<PathBuf> {
     if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent)
@@ -246,7 +249,7 @@ pub fn prepare_flatpak_helper(destination: &Path) -> Result<PathBuf> {
     }
     let current = fs::read(destination).ok();
     if current.as_deref() != Some(FLATPAK_HELPER.as_bytes()) {
-        let temporary = destination.with_extension("py.tmp");
+        let temporary = destination.with_extension("sh.tmp");
         fs::write(&temporary, FLATPAK_HELPER)
             .with_context(|| format!("could not write {}", temporary.display()))?;
         fs::rename(&temporary, destination)
@@ -259,15 +262,29 @@ pub fn flatpak_helper_path(injector: &Path) -> PathBuf {
     injector
         .parent()
         .unwrap_or_else(|| Path::new("."))
-        .join("truckersmp-flatpak-helper.py")
+        .join("truckersmp-flatpak-helper.sh")
+}
+
+/// Translate an absolute Unix path into the Windows form Wine exposes for it
+/// (`Z:\...`). Wine happens to translate absolute Unix arguments received from
+/// the command line, but relying on that is fragile; the injector is a Windows
+/// executable, so give it explicit Windows paths. Non-absolute paths are left
+/// alone because they are already relative to Wine's current directory.
+fn wine_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if text.starts_with('/') {
+        format!("Z:{}", text.replace('/', "\\"))
+    } else {
+        text.into_owned()
+    }
 }
 
 fn proton_arguments(options: &LaunchOptions, injector: &Path) -> Result<Vec<String>> {
     let mut arguments = vec![
         "run".to_string(),
         injector.to_string_lossy().to_string(),
-        options.game_dir.to_string_lossy().to_string(),
-        options.mod_dir.to_string_lossy().to_string(),
+        wine_path(&options.game_dir),
+        wine_path(&options.mod_dir),
         "-rdevice".to_string(),
         options.rendering.arg().to_string(),
         "-nointro".to_string(),
@@ -301,8 +318,8 @@ fn winedll_overrides() -> String {
 /// Steam and the game in the same sandbox is required for SteamAPI_Init().
 ///
 /// Game-only environment is passed to the helper as arguments instead of
-/// `flatpak --env`, so Steam and the Python helper do not inherit
-/// `SteamAppId`, `WINEDLLOVERRIDES` or `LD_PRELOAD`.
+/// `flatpak --env`, so Steam and the shell helper do not inherit `SteamAppId`,
+/// `WINEDLLOVERRIDES` or `LD_PRELOAD`.
 fn flatpak_arguments(
     options: &LaunchOptions,
     injector: &Path,
@@ -311,7 +328,7 @@ fn flatpak_arguments(
     let prefix = prefix_parent(&options.prefix);
     let mut arguments = vec![
         "run".to_string(),
-        "--command=python3".to_string(),
+        "--command=sh".to_string(),
         format!("--cwd={}", options.game_dir.display()),
     ];
 
@@ -335,6 +352,12 @@ fn flatpak_arguments(
     arguments.push(FLATPAK_APP_ID.to_string());
     arguments.push(helper.to_string_lossy().to_string());
 
+    // Tell the helper where Steam lives instead of relying on the Flatpak app
+    // having home access; the same root is also exposed with --filesystem
+    // above and passed to Proton through STEAM_COMPAT_CLIENT_INSTALL_PATH.
+    arguments.push("--truckersmp-steam-root".to_string());
+    arguments.push(options.steam_root.to_string_lossy().to_string());
+
     let environment = launch_environment(options);
     for (key, value) in environment.variables() {
         arguments.push("--truckersmp-env".to_string());
@@ -352,38 +375,11 @@ fn flatpak_arguments(
 }
 
 fn build_flatpak_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
-    ensure_flatpak_python()?;
     let helper = prepare_flatpak_helper(&flatpak_helper_path(injector))?;
     let arguments = flatpak_arguments(options, injector, &helper)?;
     let mut command = Command::new("flatpak");
     command.args(&arguments).current_dir(&options.game_dir);
     Ok(command)
-}
-
-/// The helper is Python, and the host having `python3` does not mean the Steam
-/// Flatpak sandbox has it. Fail early with an actionable message instead of
-/// starting Steam and then reporting a confusing "command not found".
-fn ensure_flatpak_python() -> Result<()> {
-    static AVAILABLE: OnceLock<bool> = OnceLock::new();
-    let available = *AVAILABLE.get_or_init(|| {
-        Command::new("flatpak")
-            .args(["run", "--command=python3", FLATPAK_APP_ID, "--version"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map(|status| status.success())
-            .unwrap_or(false)
-    });
-    if available {
-        Ok(())
-    } else {
-        bail!(
-            "the Flatpak build of Steam does not provide python3 inside its sandbox. \
-             TruckersMP cannot wait for Steam login without it; run Steam natively or use a \
-             Flatpak build that includes python3."
-        )
-    }
 }
 
 /// Stop the running Flatpak Steam client. The launcher starts it again inside
@@ -499,12 +495,16 @@ pub fn kill_wine(options: &LaunchOptions) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{LaunchOptions, flatpak_arguments, is_pe64, launch_environment, prefix_parent};
+    use super::{
+        FLATPAK_HELPER, LaunchOptions, flatpak_arguments, is_pe64, launch_environment,
+        prefix_parent, wine_path,
+    };
     use crate::detect::Proton;
     use crate::model::{Game, Rendering};
     use std::collections::HashMap;
     use std::io::Write;
     use std::path::{Path, PathBuf};
+    use std::process::Command;
 
     fn test_options() -> LaunchOptions {
         LaunchOptions {
@@ -545,6 +545,7 @@ mod tests {
         assert_eq!(values["SteamAppId"], "227300");
         assert_eq!(values["SteamGameId"], "227300");
         assert_eq!(values["SteamClientLaunch"], "1");
+        assert_eq!(values["TRUCKERSMP_INJECTOR_QUIET"], "1");
         assert!(values["WINEDLLOVERRIDES"].contains("d3dcompiler_47=n,b"));
         assert!(environment.removed().contains(&"LD_PRELOAD"));
     }
@@ -592,14 +593,20 @@ mod tests {
         let arguments = flatpak_arguments(
             &test_options(),
             Path::new("/tmp/inject/truckersmp-inject.exe"),
-            Path::new("/tmp/inject/truckersmp-flatpak-helper.py"),
+            Path::new("/tmp/inject/truckersmp-flatpak-helper.sh"),
         )
         .unwrap();
 
+        assert!(arguments.iter().any(|argument| argument == "--command=sh"));
         assert!(
             arguments
                 .iter()
                 .any(|argument| argument == "--filesystem=/tmp/steam-root")
+        );
+        assert!(
+            arguments
+                .windows(2)
+                .any(|pair| pair[0] == "--truckersmp-steam-root" && pair[1] == "/tmp/steam-root")
         );
         assert!(
             !arguments
@@ -611,12 +618,43 @@ mod tests {
                 .windows(2)
                 .any(|pair| { pair[0] == "--truckersmp-env" && pair[1] == "SteamAppId=227300" })
         );
+        assert!(arguments.windows(2).any(|pair| {
+            pair[0] == "--truckersmp-env" && pair[1] == "TRUCKERSMP_INJECTOR_QUIET=1"
+        }));
         assert!(
             arguments
                 .iter()
                 .any(|argument| argument == "--truckersmp-unset")
         );
         assert!(arguments.iter().any(|argument| argument == "--"));
+    }
+
+    #[test]
+    fn flatpak_helper_is_posix_shell() {
+        assert!(!FLATPAK_HELPER.to_ascii_lowercase().contains("python"));
+
+        let path = std::env::temp_dir().join(format!(
+            "truckersmp-flatpak-helper-{}.sh",
+            std::process::id()
+        ));
+        std::fs::write(&path, FLATPAK_HELPER).unwrap();
+        if let Ok(status) = Command::new("sh").arg("-n").arg(&path).status() {
+            assert!(
+                status.success(),
+                "the embedded Flatpak helper is not valid sh"
+            );
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn wine_paths_are_explicit_windows_paths() {
+        assert_eq!(
+            wine_path(Path::new("/home/trucker/My Games/Euro Truck Simulator 2")),
+            "Z:\\home\\trucker\\My Games\\Euro Truck Simulator 2"
+        );
+        assert_eq!(wine_path(Path::new("/tmp/game")), "Z:\\tmp\\game");
+        assert_eq!(wine_path(Path::new("relative/path")), "relative/path");
     }
 
     #[test]
