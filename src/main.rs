@@ -2,6 +2,7 @@ mod cli;
 mod config;
 mod detect;
 mod launch;
+mod lock;
 mod model;
 mod runtime;
 mod tmp;
@@ -34,18 +35,26 @@ fn run() -> Result<()> {
             println!("truckersmp-linux {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        Action::Ui => ui::run(arguments.game),
+        Action::Ui => {
+            let paths = AppPaths::new()?;
+            let _lock = acquire_lock(&paths)?;
+            ui::run(arguments.game)
+        }
         Action::Check => {
             check(arguments.game)?;
             Ok(())
         }
         Action::Update => {
-            let (paths, config) = load(arguments.game)?;
+            let paths = AppPaths::new()?;
+            let _lock = acquire_lock(&paths)?;
+            let config = load_config(&paths, arguments.game);
             update(&paths, &config)?;
             Ok(())
         }
         Action::Launch => {
-            let (paths, config) = load(arguments.game)?;
+            let paths = AppPaths::new()?;
+            let _lock = acquire_lock(&paths)?;
+            let config = load_config(&paths, arguments.game);
             if arguments.dry_run {
                 print_command(&paths, &config)?;
             } else {
@@ -69,11 +78,21 @@ fn run() -> Result<()> {
 
 fn load(game: Option<Game>) -> Result<(AppPaths, Config)> {
     let paths = AppPaths::new()?;
+    let config = load_config(&paths, game);
+    Ok((paths, config))
+}
+
+fn load_config(paths: &AppPaths, game: Option<Game>) -> Config {
     let mut config = Config::load(&paths.config_file);
     if let Some(game) = game {
         config.game = game;
     }
-    Ok((paths, config))
+    config
+}
+
+/// Takes the launcher's inter-process lock for actions that mutate files.
+fn acquire_lock(paths: &AppPaths) -> Result<lock::ProcessLock> {
+    lock::ProcessLock::acquire(&paths.data_dir)
 }
 
 fn check(game: Option<Game>) -> Result<()> {
@@ -271,11 +290,19 @@ fn update(paths: &AppPaths, config: &Config) -> Result<()> {
         }
     })?;
     println!(
-        "Done: {} files, {} up to date, {} downloaded ({})",
+        "Done: {} files, {} up to date, {} downloaded ({}){}",
         outcome.total,
         outcome.up_to_date,
         outcome.downloaded,
-        util::human_bytes(outcome.bytes)
+        util::human_bytes(outcome.bytes),
+        if outcome.archived > 0 {
+            format!(
+                ", {} obsolete file(s) archived under .truckersmp-linux-obsolete/",
+                outcome.archived
+            )
+        } else {
+            String::new()
+        }
     );
     Ok(())
 }
