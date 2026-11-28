@@ -1,9 +1,13 @@
+use std::io::Read;
+
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 use crate::model::Game;
 
-use super::{RemoteFile, USER_AGENT, api_agent, api_base, files_url};
+use super::{
+    MAX_TEXT_RESPONSE_BYTES, RemoteFile, USER_AGENT, api_agent, api_base, content_length, files_url,
+};
 
 #[derive(Debug, Deserialize)]
 struct FileListResponse {
@@ -77,10 +81,27 @@ fn fetch_text(url: &str) -> Result<String> {
         .header("User-Agent", USER_AGENT)
         .call()
         .with_context(|| format!("request to {url} failed"))?;
+
+    if let Some(length) = content_length(response.headers())
+        && length > MAX_TEXT_RESPONSE_BYTES
+    {
+        bail!("response from {url} is too large ({length} bytes, limit {MAX_TEXT_RESPONSE_BYTES})");
+    }
+
+    // `read_to_end` with a bounded reader keeps a missing or lying
+    // Content-Length from causing an unbounded allocation.
+    let mut body = Vec::new();
     response
         .body_mut()
-        .read_to_string()
-        .with_context(|| format!("could not read the response from {url}"))
+        .as_reader()
+        .take(MAX_TEXT_RESPONSE_BYTES + 1)
+        .read_to_end(&mut body)
+        .with_context(|| format!("could not read the response from {url}"))?;
+    if body.len() as u64 > MAX_TEXT_RESPONSE_BYTES {
+        bail!("response from {url} exceeds the {MAX_TEXT_RESPONSE_BYTES}-byte limit");
+    }
+
+    String::from_utf8(body).with_context(|| format!("response from {url} is not valid UTF-8"))
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
