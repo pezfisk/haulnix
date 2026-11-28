@@ -74,7 +74,7 @@ impl AppUi {
                 self.clear_status_override();
                 self.show_mod_state(ModState::UpToDate);
                 self.ui.set_progress(-1.0);
-                let summary = if outcome.downloaded == 0 {
+                let mut summary = if outcome.downloaded == 0 {
                     format!(
                         "TruckersMP client is up to date ({} files verified)",
                         outcome.total
@@ -86,6 +86,9 @@ impl AppUi {
                         util::human_bytes(outcome.bytes)
                     )
                 };
+                if outcome.archived > 0 {
+                    summary.push_str(&format!("; {} obsolete file(s) archived", outcome.archived));
+                }
                 self.log(summary);
                 if self.pending_play.replace(false) {
                     self.launch_game();
@@ -290,7 +293,7 @@ impl AppUi {
         }
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
         self.save_config();
-        self.mod_game.set(None);
+        self.reset_mod_identity();
         self.ui.set_page(AppPage::Home);
         self.refresh_local();
         self.start_mod_check();
@@ -386,7 +389,7 @@ impl AppUi {
         };
         if new_mod_dir != old_mod_dir {
             // The mod state belongs to the old directory.
-            self.mod_game.set(None);
+            self.reset_mod_identity();
         }
         self.save_config();
         self.refresh_local();
@@ -424,7 +427,7 @@ impl AppUi {
             config.proton_path = None;
         });
         // The previous mod state described a different directory and game path.
-        self.mod_game.set(None);
+        self.reset_mod_identity();
         self.show_mod_state(ModState::Unknown);
         self.save_config();
         self.refresh_local();
@@ -438,8 +441,36 @@ impl AppUi {
         if !url.starts_with("https://") {
             return;
         }
-        if let Err(error) = Command::new("xdg-open").arg(url).spawn() {
-            self.log(format!("Could not open {url}: {error}"));
-        }
+        // Do not inherit the launcher's stdio: xdg-open may be a shell wrapper
+        // that keeps a piped stream open long after the browser has started.
+        let child = Command::new("xdg-open")
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        let mut child = match child {
+            Ok(child) => child,
+            Err(error) => {
+                self.log(format!("Could not open {url}: {error}"));
+                return;
+            }
+        };
+        // Reap the helper instead of leaving a zombie behind. The wait is
+        // quick in practice (xdg-open only hands the URL to the browser), but
+        // keep it off the UI thread since a broken desktop can stall it.
+        let paths = self.shared.paths.clone();
+        let url = url.to_string();
+        thread::spawn(move || match child.wait() {
+            Ok(status) if status.success() => {}
+            Ok(status) => util::log_line(
+                &paths,
+                &format!("Opening {url}: xdg-open exited with {status}"),
+            ),
+            Err(error) => util::log_line(
+                &paths,
+                &format!("Opening {url}: could not wait for xdg-open: {error}"),
+            ),
+        });
     }
 }

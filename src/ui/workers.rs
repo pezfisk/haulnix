@@ -1,7 +1,7 @@
 use std::io::{BufRead, BufReader, Read};
 use std::sync::atomic::Ordering;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::tmp::{self, SyncEvent};
 
@@ -16,25 +16,26 @@ impl AppUi {
 
     pub(super) fn start_client_info_fetch(&self) {
         // One outstanding request is enough; rapid refreshes must not spawn
-        // unbounded threads or let an older reply win.
-        if self.client_info_in_flight.replace(true) {
+        // unbounded threads. The id lets the handler drop an older reply that
+        // arrives after a newer request has started.
+        let Some(id) = self.client_info_requests.begin(Instant::now()) else {
             return;
-        }
+        };
         let tx = self.tx.clone();
         thread::spawn(move || {
             let result = tmp::fetch_client_info().map_err(|error| format!("{error:#}"));
-            let _ = tx.send(Event::ClientInfo(result));
+            let _ = tx.send(Event::ClientInfo { id, result });
         });
     }
 
     pub(super) fn start_server_fetch(&self) {
-        if self.servers_in_flight.replace(true) {
+        let Some(id) = self.server_requests.begin(Instant::now()) else {
             return;
-        }
+        };
         let tx = self.tx.clone();
         thread::spawn(move || {
             let result = tmp::fetch_servers().map_err(|error| format!("{error:#}"));
-            let _ = tx.send(Event::Servers(result));
+            let _ = tx.send(Event::Servers { id, result });
         });
     }
 

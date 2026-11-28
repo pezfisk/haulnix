@@ -1,5 +1,8 @@
 // Application shell: window, left rail, game switch and page routing.
 // No in-app logo; the window icon is the only branding at the top.
+// Fonts are bundled so metrics do not depend on what the host installed.
+import "../assets/fonts/InterVariable.ttf";
+import "../assets/fonts/JetBrainsMonoNerdFontMono-Regular.ttf";
 import { Theme } from "theme.slint";
 import { AppPage, GameKind, ServerFilter, ServerInfo, ProtonInfo } from "types.slint";
 import { NavItem, Segment } from "widgets.slint";

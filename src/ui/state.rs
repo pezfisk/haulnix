@@ -1,11 +1,69 @@
+use std::path::{Path, PathBuf};
+
 use slint::{ModelRc, VecModel};
 use std::sync::atomic::Ordering;
 
+use crate::config::{AppPaths, Config};
 use crate::detect;
+use crate::model::Game;
 use crate::tmp;
 use crate::util;
 
 use super::*;
+
+/// The game installation to show: a configured path wins over detection.
+fn detected_install(
+    config: &Config,
+    detection: &detect::Detection,
+    game: Game,
+) -> Option<detect::GameInstall> {
+    config
+        .game_path(game)
+        .map(|path| detect::inspect_game_dir(game, path))
+        .or_else(|| detection.game(game).cloned())
+}
+
+/// Resolve the Proton build to show and its index in the detected list.
+fn configured_proton(
+    config: &Config,
+    detection: &detect::Detection,
+) -> (Option<usize>, Option<detect::Proton>) {
+    let (proton_index, proton) = match config.proton_path.as_ref() {
+        Some(path) => match detection.proton_by_path(path) {
+            Some(index) => (Some(index), Some(detection.protons[index].clone())),
+            // Match `runtime::resolve`: a configured Proton outside the
+            // detected list is still valid and must be shown instead of
+            // silently falling back to the default.
+            None => (None, detect::proton_from_directory(path)),
+        },
+        None => (None, None),
+    };
+    let Some(proton) = proton else {
+        let index = detection.default_proton_index();
+        return (index, index.map(|index| detection.protons[index].clone()));
+    };
+    (proton_index, Some(proton))
+}
+/// The effective prefix: configured, then the Steam library's, then the
+/// launcher's own default location.
+fn effective_prefix(
+    config: &Config,
+    detection: &detect::Detection,
+    install: Option<&detect::GameInstall>,
+    game: Game,
+    paths: &AppPaths,
+) -> PathBuf {
+    config
+        .prefix_path
+        .clone()
+        .or_else(|| detection.steam_prefix_for(game, install.map(|install| install.path.as_path())))
+        .unwrap_or_else(|| {
+            paths
+                .data_dir
+                .join("prefix")
+                .join(game.app_id().to_string())
+        })
+}
 
 impl AppUi {
     pub(super) fn config(&self) -> Arc<Config> {
@@ -62,47 +120,41 @@ impl AppUi {
         let paths = &self.shared.paths;
         let game = config.game;
 
-        let install = config
-            .game_path(game)
-            .map(|path| detect::inspect_game_dir(game, path))
-            .or_else(|| detection.game(game).cloned());
-
-        let (proton_index, proton) = match config.proton_path.as_ref() {
-            Some(path) => match detection.proton_by_path(path) {
-                Some(index) => (Some(index), Some(detection.protons[index].clone())),
-                // Match `runtime::resolve`: a configured Proton outside the
-                // detected list is still valid and must be shown instead of
-                // silently falling back to the default.
-                None => (None, detect::proton_from_directory(path)),
-            },
-            None => (None, None),
-        };
-        let (proton_index, proton) = match proton {
-            Some(proton) => (proton_index, Some(proton)),
-            None => {
-                let index = detection.default_proton_index();
-                (index, index.map(|index| detection.protons[index].clone()))
-            }
-        };
-
-        let prefix = config
-            .prefix_path
-            .clone()
-            .or_else(|| {
-                detection
-                    .steam_prefix_for(game, install.as_ref().map(|install| install.path.as_path()))
-            })
-            .unwrap_or_else(|| {
-                paths
-                    .data_dir
-                    .join("prefix")
-                    .join(game.app_id().to_string())
-            });
-
+        let install = detected_install(&config, &detection, game);
+        let (proton_index, proton) = configured_proton(&config, &detection);
+        let prefix = effective_prefix(&config, &detection, install.as_ref(), game, paths);
         let mod_dir = config.mod_dir(paths);
-        let core_present = tmp::local_mod_present(&mod_dir, game);
-        if self.mod_game.get() != Some(game) {
+
+        self.sync_mod_dir(game, &mod_dir);
+        self.apply_game_identity(game, install.as_ref(), proton.as_ref(), &prefix, &detection);
+        self.refresh_mod_state_ui();
+        self.apply_proton_rows(&detection, proton_index);
+        self.apply_local_settings(&config, game, install.as_ref(), &mod_dir);
+        self.apply_remote_info(game);
+
+        self.detection.replace(detection);
+        self.refresh_status();
+    }
+
+    /// Forget which game/directory the mod state described. The next
+    /// `sync_mod_dir` call treats the state as unknown instead of reusing a
+    /// result from a different installation.
+    pub(super) fn reset_mod_identity(&self) {
+        self.mod_game.set(None);
+        self.mod_dir.replace(None);
+    }
+
+    /// Remember which game and directory the mod state belongs to and treat a
+    /// missing core file as "not installed" without losing a known update
+    /// state. Tracking the directory as well as the game prevents a stale
+    /// `UpToDate` from surviving a mod-directory change.
+    fn sync_mod_dir(&self, game: Game, mod_dir: &Path) {
+        let core_present = tmp::local_mod_present(mod_dir, game);
+        let same_target =
+            self.mod_game.get() == Some(game) && self.mod_dir.borrow().as_deref() == Some(mod_dir);
+        if !same_target {
             self.mod_game.set(Some(game));
+            self.mod_dir.replace(Some(mod_dir.to_path_buf()));
             self.mod_state.set(if core_present {
                 ModState::Unknown
             } else {
@@ -111,7 +163,17 @@ impl AppUi {
         } else if !core_present {
             self.mod_state.set(ModState::Missing);
         }
+    }
 
+    /// Apply the window's game, Proton and Steam properties.
+    fn apply_game_identity(
+        &self,
+        game: Game,
+        install: Option<&detect::GameInstall>,
+        proton: Option<&detect::Proton>,
+        prefix: &Path,
+        detection: &detect::Detection,
+    ) {
         self.ui.set_game(game_kind(game));
         self.ui.set_game_short(game.short_name().into());
         self.ui.set_game_name(game.display_name().into());
@@ -141,9 +203,10 @@ impl AppUi {
                     .unwrap_or_else(|| steam.root.clone());
                 detect::Steam::is_flatpak_root(&root)
             }));
+    }
 
-        self.refresh_mod_state_ui();
-
+    /// Fill the Proton picker and its selected index.
+    fn apply_proton_rows(&self, detection: &detect::Detection, proton_index: Option<usize>) {
         let proton_rows: Vec<ProtonInfo> = detection
             .protons
             .iter()
@@ -158,7 +221,16 @@ impl AppUi {
             .set_protons(ModelRc::from(Rc::new(VecModel::from(proton_rows))));
         self.ui
             .set_proton_index(proton_index.map(|index| index as i32).unwrap_or(-1));
+    }
 
+    /// Fill the editable settings fields with the current effective values.
+    fn apply_local_settings(
+        &self,
+        config: &Config,
+        game: Game,
+        install: Option<&detect::GameInstall>,
+        mod_dir: &Path,
+    ) {
         let game_path_override = config.game_path(game).is_some();
         let game_path_display = install
             .as_ref()
@@ -195,7 +267,10 @@ impl AppUi {
             .set_settings_extra_args(config.extra_args.clone().into());
         self.ui.set_rendering_index(config.rendering.index());
         self.ui.set_overlay_enabled(config.enable_overlay);
+    }
 
+    /// Show the cached remote client version (the fetch itself is async).
+    fn apply_remote_info(&self, game: Game) {
         if let Some(info) = self.remote.borrow().as_ref() {
             self.ui.set_client_version(info.name.clone().into());
             self.ui
@@ -204,32 +279,66 @@ impl AppUi {
         } else {
             self.ui.set_version_known(false);
         }
-
-        self.detection.replace(detection);
-        self.refresh_status();
     }
 
     pub(super) fn refresh_status(&self) {
         let busy = self.shared.busy.load(Ordering::SeqCst);
         let running = self.shared.running.load(Ordering::SeqCst);
         let game_ready = self.ui.get_game_ready();
-        let proton_index = self.ui.get_proton_index();
         let proton_found = self.ui.get_proton_found();
         let steam_running = self.ui.get_steam_running();
-        let state = self.mod_state.get();
         let config = self.config();
+        let proton_major = self.current_proton_major();
 
-        let proton_major = if proton_index >= 0 {
-            self.detection
-                .borrow()
-                .protons
-                .get(proton_index as usize)
-                .and_then(|proton| proton.major)
-                .unwrap_or(0)
-        } else {
-            0
-        };
+        self.ui.set_notice(
+            self.status_notices(
+                &config,
+                game_ready,
+                proton_found,
+                proton_major,
+                steam_running,
+            )
+            .into(),
+        );
 
+        let (label, enabled, status, play_ready) = self.primary_state(busy, running, proton_found);
+
+        if !busy {
+            let status = self.status_override.borrow().clone().unwrap_or(status);
+            self.ui.set_status_line(status.into());
+            if !running {
+                self.ui.set_progress(-1.0);
+            }
+        }
+        self.ui.set_primary_label(label.into());
+        self.ui.set_primary_enabled(enabled);
+        self.ui.set_play_ready(play_ready);
+        self.ui.set_busy(busy);
+        self.ui.set_running(running);
+    }
+
+    fn current_proton_major(&self) -> u32 {
+        let proton_index = self.ui.get_proton_index();
+        if proton_index < 0 {
+            return 0;
+        }
+        self.detection
+            .borrow()
+            .protons
+            .get(proton_index as usize)
+            .and_then(|proton| proton.major)
+            .unwrap_or(0)
+    }
+
+    /// Collect the advisory lines shown under the launch block.
+    fn status_notices(
+        &self,
+        config: &Config,
+        game_ready: bool,
+        proton_found: bool,
+        proton_major: u32,
+        steam_running: bool,
+    ) -> String {
         let mut notices = Vec::new();
         if self.detection.borrow().steam.is_none() {
             notices.push("Steam was not found. Install Steam and start it once.");
@@ -255,79 +364,77 @@ impl AppUi {
                 "OpenGL can fail with the current TruckersMP client; Direct3D 11 is recommended.",
             );
         }
-        if state == ModState::UpdateAvailable {
+        if self.mod_state.get() == ModState::UpdateAvailable {
             notices.push("A newer TruckersMP client is available.");
         }
-        self.ui.set_notice(notices.join("   ·   ").into());
+        notices.join("   ·   ")
+    }
 
-        let (label, enabled, status, play_ready) = if running {
-            ("Stop game", true, "The game is running".to_string(), false)
-        } else if busy {
-            ("Working…", false, "Please wait…".to_string(), false)
-        } else if !self.ui.get_game_ready() {
-            (
+    /// The primary button label, its enabled state, the status line and
+    /// whether Play is ready to start the game.
+    fn primary_state(
+        &self,
+        busy: bool,
+        running: bool,
+        proton_found: bool,
+    ) -> (&'static str, bool, String, bool) {
+        if running {
+            return ("Stop game", true, "The game is running".to_string(), false);
+        }
+        if busy {
+            return ("Working…", false, "Please wait…".to_string(), false);
+        }
+        if !self.ui.get_game_ready() {
+            return (
                 "Game not ready",
                 false,
                 "The Windows game build could not be located".to_string(),
                 false,
-            )
-        } else if !proton_found {
-            (
+            );
+        }
+        if !proton_found {
+            return (
                 "No Proton found",
                 false,
                 "A Proton runtime is required to run the Windows game".to_string(),
                 false,
-            )
-        } else {
-            let (label, play_ready) = match state {
-                ModState::UpToDate => ("Play", true),
-                ModState::UpdateAvailable => ("Update & Play", false),
-                ModState::Missing => ("Install & Play", false),
-                ModState::Checking => {
-                    if self.ui.get_mod_ready() {
-                        ("Play", true)
-                    } else {
-                        ("Install & Play", false)
-                    }
-                }
-                ModState::Unknown => {
-                    if self.ui.get_mod_ready() {
-                        ("Play", true)
-                    } else {
-                        ("Install & Play", false)
-                    }
-                }
-            };
-            let status = match state {
-                ModState::UpToDate => "Client files are up to date — ready to join".to_string(),
-                ModState::UpdateAvailable => {
-                    "A client update is required before joining".to_string()
-                }
-                ModState::Missing => "Download the TruckersMP client to get started".to_string(),
-                ModState::Checking => "Checking the installed client files…".to_string(),
-                ModState::Unknown => {
-                    if self.ui.get_mod_ready() {
-                        "Client is installed; remote status is unknown".to_string()
-                    } else {
-                        "Download the TruckersMP client to get started".to_string()
-                    }
-                }
-            };
-            (label, true, status, play_ready)
-        };
-
-        if !busy {
-            let status = self.status_override.borrow().clone().unwrap_or(status);
-            self.ui.set_status_line(status.into());
-            if !running {
-                self.ui.set_progress(-1.0);
-            }
+            );
         }
-        self.ui.set_primary_label(label.into());
-        self.ui.set_primary_enabled(enabled);
-        self.ui.set_play_ready(play_ready);
-        self.ui.set_busy(busy);
-        self.ui.set_running(running);
+
+        let state = self.mod_state.get();
+        let (label, play_ready) = match state {
+            ModState::UpToDate => ("Play", true),
+            ModState::UpdateAvailable => ("Update & Play", false),
+            ModState::Missing => ("Install & Play", false),
+            ModState::Checking => {
+                if self.ui.get_mod_ready() {
+                    ("Play", true)
+                } else {
+                    ("Install & Play", false)
+                }
+            }
+            ModState::Unknown => {
+                if self.ui.get_mod_ready() {
+                    ("Play", true)
+                } else {
+                    ("Install & Play", false)
+                }
+            }
+        };
+        let status = match state {
+            ModState::UpToDate => "Client files are up to date — ready to join".to_string(),
+            ModState::UpdateAvailable => "A client update is required before joining".to_string(),
+            ModState::Missing => "Download the TruckersMP client to get started".to_string(),
+            ModState::Checking => "Checking the installed client files…".to_string(),
+            ModState::Unknown => {
+                if self.ui.get_mod_ready() {
+                    "Client is installed; remote status is unknown".to_string()
+                } else {
+                    "Download the TruckersMP client to get started".to_string()
+                }
+            }
+        };
+        (label, true, status, play_ready)
     }
 
     /// Show a message that must survive the `refresh_status` calls triggered by

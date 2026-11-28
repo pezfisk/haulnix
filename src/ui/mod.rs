@@ -7,12 +7,13 @@ mod workers;
 
 use std::cell::{Cell, RefCell};
 use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
 use std::process::Child;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use slint::{ComponentHandle, Timer};
@@ -116,13 +117,82 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// How long one request may hold the in-flight guard. After this a new
+/// refresh is allowed through so a hung worker cannot block refreshes
+/// forever; the stale reply is then ignored by its request id.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RequestId(u64);
+
+#[derive(Clone, Copy, Debug)]
+struct InFlight {
+    id: RequestId,
+    started: Instant,
+}
+
+/// Sequencing state for one kind of asynchronous refresh (client info or the
+/// server list).
+///
+/// At most one request is outstanding at a time, so rapid clicks cannot spawn
+/// unbounded threads. Each request gets a monotonically increasing id that
+/// travels with its event, and handlers only accept the reply whose id is
+/// still current. The guard expires after [`REQUEST_TIMEOUT`] so a single hung
+/// request does not block later refreshes; clearing the guard is also bound to
+/// the id so an older reply cannot release a newer request.
+#[derive(Debug, Default)]
+struct RequestTracker {
+    next_id: Cell<u64>,
+    in_flight: Cell<Option<InFlight>>,
+}
+
+impl RequestTracker {
+    /// Start a new request, or return `None` while a fresh request is still
+    /// outstanding.
+    fn begin(&self, now: Instant) -> Option<RequestId> {
+        if let Some(in_flight) = self.in_flight.get()
+            && now.duration_since(in_flight.started) < REQUEST_TIMEOUT
+        {
+            return None;
+        }
+        let id = RequestId(self.next_id.get().wrapping_add(1));
+        self.next_id.set(id.0);
+        self.in_flight.set(Some(InFlight { id, started: now }));
+        Some(id)
+    }
+
+    /// Whether `id` is still the request whose reply the UI should apply.
+    fn is_current(&self, id: RequestId) -> bool {
+        self.in_flight
+            .get()
+            .is_some_and(|in_flight| in_flight.id == id)
+    }
+
+    /// Release the in-flight guard, but only for the current request. A stale
+    /// reply must not clear the guard of a newer request.
+    fn finish(&self, id: RequestId) {
+        if self.is_current(id) {
+            self.in_flight.set(None);
+        }
+    }
+}
+
 enum Event {
     Log(String),
-    Status { text: String, fraction: Option<f32> },
+    Status {
+        text: String,
+        fraction: Option<f32>,
+    },
     Running(bool),
     ModState(ModState),
-    Servers(std::result::Result<Vec<Server>, String>),
-    ClientInfo(std::result::Result<tmp::ClientInfo, String>),
+    Servers {
+        id: RequestId,
+        result: std::result::Result<Vec<Server>, String>,
+    },
+    ClientInfo {
+        id: RequestId,
+        result: std::result::Result<tmp::ClientInfo, String>,
+    },
     SyncFinished(std::result::Result<SyncOutcome, String>),
     Launched(std::result::Result<Child, String>),
     Stopped,
@@ -135,14 +205,16 @@ struct AppUi {
     remote: RefCell<Option<tmp::ClientInfo>>,
     mod_state: Cell<ModState>,
     mod_game: Cell<Option<Game>>,
+    /// The client directory the current `mod_state` was computed for.
+    mod_dir: RefCell<Option<PathBuf>>,
     /// The game path `refresh_local` filled in automatically. It is only
     /// persisted when the user actually edits the field.
     settings_game_path_auto: RefCell<Option<String>>,
     /// A message such as "Client update failed" that must survive subsequent
     /// `refresh_status` calls until the next user action replaces it.
     status_override: RefCell<Option<String>>,
-    client_info_in_flight: Cell<bool>,
-    servers_in_flight: Cell<bool>,
+    client_info_requests: RequestTracker,
+    server_requests: RequestTracker,
     pending_play: Cell<bool>,
     last_options: RefCell<Option<Arc<LaunchOptions>>>,
     last_steam_check: Cell<Instant>,
@@ -201,10 +273,11 @@ pub fn run(game: Option<Game>) -> Result<()> {
         remote: RefCell::new(None),
         mod_state: Cell::new(ModState::Unknown),
         mod_game: Cell::new(None),
+        mod_dir: RefCell::new(None),
         settings_game_path_auto: RefCell::new(None),
         status_override: RefCell::new(None),
-        client_info_in_flight: Cell::new(false),
-        servers_in_flight: Cell::new(false),
+        client_info_requests: RequestTracker::default(),
+        server_requests: RequestTracker::default(),
         pending_play: Cell::new(false),
         last_options: RefCell::new(None),
         last_steam_check: Cell::new(Instant::now()),
@@ -277,4 +350,79 @@ fn restart_with_software(paths: &AppPaths, message: &str) -> Result<()> {
     Err(anyhow!(
         "could not restart the launcher with the software renderer: {error}"
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::{
+        AppPage, GameKind, REQUEST_TIMEOUT, RequestTracker, ServerFilter, game_from_kind,
+        game_kind, page_from_index, server_filter_from_index, server_game_kind,
+    };
+
+    #[test]
+    fn rapid_repeats_do_not_start_a_second_request() {
+        let tracker = RequestTracker::default();
+        let now = Instant::now();
+        let first = tracker.begin(now).expect("first request starts");
+        assert!(tracker.is_current(first));
+        assert!(tracker.begin(now + Duration::from_millis(1)).is_none());
+    }
+
+    #[test]
+    fn a_stale_reply_cannot_clear_or_replace_a_newer_request() {
+        let tracker = RequestTracker::default();
+        let start = Instant::now();
+        let first = tracker.begin(start).expect("first request starts");
+        let second = tracker
+            .begin(start + REQUEST_TIMEOUT)
+            .expect("a timed-out request no longer blocks refreshes");
+        assert_ne!(first, second);
+        assert!(!tracker.is_current(first));
+        assert!(tracker.is_current(second));
+
+        // The older reply must be ignored and must not release the guard.
+        tracker.finish(first);
+        assert!(tracker.is_current(second));
+        assert!(tracker.begin(start + REQUEST_TIMEOUT).is_none());
+
+        tracker.finish(second);
+        assert!(!tracker.is_current(second));
+        assert!(tracker.begin(start + REQUEST_TIMEOUT).is_some());
+    }
+
+    #[test]
+    fn the_timeout_alone_does_not_invalidate_the_current_request() {
+        let tracker = RequestTracker::default();
+        let start = Instant::now();
+        let id = tracker.begin(start).expect("request starts");
+        assert!(tracker.is_current(id));
+    }
+
+    #[test]
+    fn maps_games_pages_and_filters() {
+        use crate::model::Game;
+
+        assert_eq!(game_kind(Game::Ets2), GameKind::Ets2);
+        assert_eq!(game_kind(Game::Ats), GameKind::Ats);
+        assert_eq!(game_from_kind(GameKind::Ets2), Some(Game::Ets2));
+        assert_eq!(game_from_kind(GameKind::Ats), Some(Game::Ats));
+        assert_eq!(game_from_kind(GameKind::Other), None);
+
+        assert_eq!(server_game_kind("ETS2"), GameKind::Ets2);
+        assert_eq!(server_game_kind("ats"), GameKind::Ats);
+        assert_eq!(server_game_kind("other"), GameKind::Other);
+
+        assert_eq!(page_from_index(-10), AppPage::Home);
+        assert_eq!(page_from_index(1), AppPage::Servers);
+        assert_eq!(page_from_index(2), AppPage::Settings);
+        assert_eq!(page_from_index(3), AppPage::Logs);
+        assert_eq!(page_from_index(99), AppPage::Logs);
+
+        assert_eq!(server_filter_from_index(-1), ServerFilter::All);
+        assert_eq!(server_filter_from_index(1), ServerFilter::Ets2);
+        assert_eq!(server_filter_from_index(2), ServerFilter::Ats);
+        assert_eq!(server_filter_from_index(99), ServerFilter::Ats);
+    }
 }

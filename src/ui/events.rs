@@ -9,6 +9,12 @@ use crate::tmp::{self, Server};
 
 use super::*;
 
+/// Saturating conversion for API counters (`i64`) that the Slint model stores
+/// as `i32`. Out-of-range values clamp instead of silently wrapping.
+fn saturating_i32(value: i64) -> i32 {
+    i32::try_from(value).unwrap_or(if value < 0 { i32::MIN } else { i32::MAX })
+}
+
 impl AppUi {
     pub(super) fn wire_callbacks(self: &Rc<Self>) {
         // The window owns the callback closures, so capturing a strong Rc here
@@ -173,8 +179,13 @@ impl AppUi {
                 self.show_mod_state(state);
                 self.refresh_status();
             }
-            Event::Servers(result) => {
-                self.servers_in_flight.set(false);
+            Event::Servers { id, result } => {
+                // Drop a reply that lost the race with a newer refresh instead
+                // of letting it overwrite newer data.
+                if !self.server_requests.is_current(id) {
+                    return;
+                }
+                self.server_requests.finish(id);
                 match result {
                     Ok(servers) => self.apply_servers(servers),
                     Err(error) => {
@@ -183,8 +194,11 @@ impl AppUi {
                     }
                 }
             }
-            Event::ClientInfo(result) => {
-                self.client_info_in_flight.set(false);
+            Event::ClientInfo { id, result } => {
+                if !self.client_info_requests.is_current(id) {
+                    return;
+                }
+                self.client_info_requests.finish(id);
                 match result {
                     Ok(info) => self.apply_client_info(info),
                     Err(error) => {
@@ -232,17 +246,18 @@ impl AppUi {
                 .then_with(|| b.players.cmp(&a.players))
         });
 
-        let online_count = servers.iter().filter(|server| server.online).count() as i32;
+        let online_count = i32::try_from(servers.iter().filter(|server| server.online).count())
+            .unwrap_or(i32::MAX);
         let ets2_players: i64 = servers
             .iter()
             .filter(|server| server.online && server.game.eq_ignore_ascii_case("ets2"))
             .map(|server| server.players)
-            .sum();
+            .fold(0i64, i64::saturating_add);
         let ats_players: i64 = servers
             .iter()
             .filter(|server| server.online && server.game.eq_ignore_ascii_case("ats"))
             .map(|server| server.players)
-            .sum();
+            .fold(0i64, i64::saturating_add);
 
         let rows: Vec<ServerInfo> = servers
             .iter()
@@ -281,9 +296,9 @@ impl AppUi {
                     } else {
                         String::new()
                     }),
-                    queue: server.queue as i32,
-                    players: server.players as i32,
-                    maxplayers: server.maxplayers.max(1) as i32,
+                    queue: saturating_i32(server.queue),
+                    players: saturating_i32(server.players),
+                    maxplayers: saturating_i32(server.maxplayers.max(1)),
                     online: server.online,
                     detail: SharedString::from(facts.join(" · ")),
                 }
@@ -293,13 +308,30 @@ impl AppUi {
         self.ui
             .set_servers(ModelRc::from(Rc::new(VecModel::from(rows))));
         self.ui.set_online_servers(online_count);
-        self.ui.set_online_ets2(ets2_players as i32);
-        self.ui.set_online_ats(ats_players as i32);
+        self.ui.set_online_ets2(saturating_i32(ets2_players));
+        self.ui.set_online_ats(saturating_i32(ats_players));
         if online_count > 0 {
             self.log(format!(
                 "Server list updated: {} servers online, {} players in ETS2 and {} in ATS",
                 online_count, ets2_players, ats_players
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::saturating_i32;
+
+    #[test]
+    fn counters_saturate_instead_of_wrapping() {
+        assert_eq!(saturating_i32(0), 0);
+        assert_eq!(saturating_i32(42), 42);
+        assert_eq!(saturating_i32(i64::from(i32::MAX)), i32::MAX);
+        assert_eq!(saturating_i32(i64::from(i32::MAX) + 1), i32::MAX);
+        assert_eq!(saturating_i32(i64::MAX), i32::MAX);
+        assert_eq!(saturating_i32(i64::from(i32::MIN)), i32::MIN);
+        assert_eq!(saturating_i32(i64::from(i32::MIN) - 1), i32::MIN);
+        assert_eq!(saturating_i32(i64::MIN), i32::MIN);
     }
 }

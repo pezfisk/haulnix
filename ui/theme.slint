@@ -43,7 +43,8 @@ export global Theme {
     in-out property <color> log-panel: #171717;
     in-out property <color> log-text: #c3c3c3;
 
-    // Typography.
-    in-out property <string> font-sans: "Inter";
+    // Typography. These families are bundled from assets/fonts and imported
+    // in app.slint, so they resolve without host font packages.
+    in-out property <string> font-sans: "Inter Variable";
     in-out property <string> font-mono: "JetBrainsMono Nerd Font Mono";
 }
