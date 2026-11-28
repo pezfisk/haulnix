@@ -120,7 +120,15 @@ if [ -n "$LD_CONFIG" ] && ! "$LD_CONFIG" -p >/dev/null 2>&1; then
 fi
 LIB_ARGS=()
 if [ -n "$LD_CONFIG" ]; then
-    for lib in libwayland-client.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0; do
+    for lib in \
+        libwayland-client.so.0 \
+        libxkbcommon.so.0 \
+        libxkbcommon-x11.so.0 \
+        libfontconfig.so.1 \
+        libfreetype.so.6 \
+        libexpat.so.1 \
+        libuuid.so.1 \
+        libz.so.1; do
         path="$("$LD_CONFIG" -p 2>/dev/null | awk -v name="$lib" '$1 == name { print $NF; exit }' || true)"
         if [ -n "$path" ]; then
             LIB_ARGS+=(--library "$path")

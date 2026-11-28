@@ -131,9 +131,12 @@ The result is `dist/TruckersMP-Linux-x86_64.AppImage`. A Nix-built AppImage
 contains Nix link paths and is intended for local testing on NixOS; the Ubuntu
 workflow produces the portable artifact.
 
-The AppImage bundles the launcher and its libraries, but **not** Steam, Proton,
-the game, GPU drivers, `python3`, or `xdg-utils`; those must exist on the target
-machine.
+The Ubuntu 22.04 build links against glibc 2.35, so the portable artifact runs
+on Ubuntu 22.04+, Debian 12+, Fedora 36+ and similar distributions. For older
+distributions, build the AppImage in an older base image (for example Ubuntu
+20.04). The AppImage bundles fontconfig, freetype, Wayland and xkbcommon, but
+**not** glibc, the GPU/X11 stack, Steam, Proton, the game, `python3`, or
+`xdg-utils`; those must exist on the target machine.
 
 ## Usage
 

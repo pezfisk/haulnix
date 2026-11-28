@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow};
 use slint::{ComponentHandle, Timer};
@@ -247,7 +247,7 @@ pub fn run(game: Option<Game>) -> Result<()> {
     #[cfg(debug_assertions)]
     if std::env::var_os("TRUCKERSMP_LINUX_AUTOPLAY").is_some() {
         app.autoplay_at
-            .set(Some(Instant::now() + Duration::from_secs(3)));
+            .set(Some(Instant::now() + std::time::Duration::from_secs(3)));
     }
 
     if let Err(error) = app.ui.run() {
