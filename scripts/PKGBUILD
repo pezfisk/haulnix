@@ -54,4 +54,12 @@ package() {
   install -Dm644 assets/truckersmp-linux.png \
     "$pkgdir/usr/share/icons/hicolor/256x256/apps/truckersmp-linux.png"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 THIRD_PARTY_NOTICES.md \
+    "$pkgdir/usr/share/licenses/$pkgname/THIRD_PARTY_NOTICES.md"
+  install -Dm644 assets/fonts/OFL-Inter.txt \
+    "$pkgdir/usr/share/licenses/$pkgname/fonts/OFL-Inter.txt"
+  install -Dm644 assets/fonts/OFL-JetBrainsMono.txt \
+    "$pkgdir/usr/share/licenses/$pkgname/fonts/OFL-JetBrainsMono.txt"
+  install -Dm644 assets/fonts/LICENSE-NerdFonts.txt \
+    "$pkgdir/usr/share/licenses/$pkgname/fonts/LICENSE-NerdFonts.txt"
 }

@@ -67,6 +67,16 @@
                 $out/share/applications/truckersmp-linux.desktop
               install -Dm644 assets/icon.svg \
                 $out/share/icons/hicolor/scalable/apps/truckersmp-linux.svg
+              install -Dm644 LICENSE \
+                $out/share/doc/truckersmp-linux/LICENSE
+              install -Dm644 THIRD_PARTY_NOTICES.md \
+                $out/share/doc/truckersmp-linux/THIRD_PARTY_NOTICES.md
+              install -Dm644 assets/fonts/OFL-Inter.txt \
+                $out/share/doc/truckersmp-linux/fonts/OFL-Inter.txt
+              install -Dm644 assets/fonts/OFL-JetBrainsMono.txt \
+                $out/share/doc/truckersmp-linux/fonts/OFL-JetBrainsMono.txt
+              install -Dm644 assets/fonts/LICENSE-NerdFonts.txt \
+                $out/share/doc/truckersmp-linux/fonts/LICENSE-NerdFonts.txt
               wrapProgram $out/bin/truckersmp-linux \
                 --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs} \
                 --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.python3 pkgs.xdg-utils ]}

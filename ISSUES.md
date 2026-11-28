@@ -14,51 +14,66 @@ The GUI, Wine/Proton, and Flatpak flows were not exercised in this environment.
 Those findings come from code inspection and should be smoke-tested on a real
 system before release.
 
-## Fix status (2026-11-26)
+## Fix status (2026-11-28)
 
-A first pass fixed the highest-impact items in separate worktrees and merged
-them into `main`:
+The first pass (2026-11-26) fixed the highest-impact items in `69a6736`,
+`4706643`, `3fd04d7`, `0f3030a` and `6ad668c`. A second pass closed the
+remaining code-level findings:
 
-| Item | Status | Commit / note |
+| Item | Status | Note |
 |---|---|---|
-| P1-01 | Fixed | `69a6736` (Flatpak-aware Play gate) |
-| P1-02 | Fixed, needs desktop smoke test | `4706643` (library→root ownership) |
-| P1-03 | Fixed | `69a6736` (auto vs explicit game path) |
-| P1-04 | Fixed | `69a6736` (transient status override) |
-| P1-05 | Fixed | `69a6736` (reset mod state + fresh check) |
-| P1-06 | Fixed | `3fd04d7` (Windows argument quoting) |
-| P1-07 | Partially fixed, needs live Flatpak test | `4706643`; python3 remains a hard sandbox requirement; login heuristics unverified |
-| P1-08 | Fixed | `4706643` (shared launch environment; effective prefix) |
-| P1-09 | Fixed | `69a6736` (stopping busy state) |
-| P1-10 | Open | Manifest still unused; full re-hash and stale-file cleanup remain |
-| P2-01 | Fixed | `69a6736` + `0f3030a` |
-| P2-02 | Fixed | `4706643` |
-| P2-03 | Partially fixed | `69a6736`; in-flight guard, not request sequencing; a hung request blocks refreshes |
-| P2-04 | Open | No DNS timeout; HTTP port still defaults to 443 |
-| P2-05 | Open | No inter-process lock |
-| P2-06 | Partially fixed | `6ad668c` adds `xdg-utils`; `open_url` still does not reap its child |
-| P2-07 | Fixed, needs SteamAPI smoke test | `4706643` unifies launch environment |
-| P2-08 | Open | Injector still relies on implicit Wine path mapping |
-| P2-09 | Partially fixed | `3fd04d7` adds quiet mode, but the launcher does not set it yet |
-| P2-10 | Fixed | `6ad668c` |
-| P2-11 | Fixed | `6ad668c` |
-| P2-12 | Open | No response size limits |
-| P2-13 | Open | MD5 and third-party d3dcompiler source remain |
-| P2-14 | Open | No fsync/backup for config |
-| P2-15 | Open | Non-UTF-8 temp path and URL encoding |
-| P3-01 | Fixed | `6ad668c` (CI quality job) |
-| P3-02 | Fixed in CI config, needs real CI run | `6ad668c` (PKGBUILD/makepkg) |
-| P3-03 | Fixed | `6ad668c` (pinned LinuxDeploy + SHA-256) |
-| P3-04 | Open | Third-party license notices still missing |
-| P3-05 | Fixed | `6ad668c` |
-| P3-06 | Fixed | `69a6736` (min sizes, shorter default height) |
-| P3-07 | Open | Fonts still assumed |
-| P3-08 | Fixed | `69a6736` |
-| P3-09 | Fixed | `69a6736` |
-| P3-10 | Open | Pedantic Clippy items remain |
-| P3-11 | Improved | 7 → 15 unit tests; no UI/Flatpak tests |
-| P3-12 | Fixed | `6ad668c` (duplicate AppImage workflow removed) |
-| P3-13 | Fixed | `6ad668c` (Nix source filter) |
+| P1-01 | Fixed | Flatpak-aware Play gate |
+| P1-02 | Fixed, needs desktop smoke test | library→root ownership |
+| P1-03 | Fixed | auto vs explicit game path |
+| P1-04 | Fixed | transient status override |
+| P1-05 | Fixed | mod state tracks game **and** client directory; reset starts a fresh check |
+| P1-06 | Fixed | Windows argument quoting |
+| P1-07 | Fixed in code, needs live Flatpak test | POSIX `sh` helper (no sandbox `python3`), explicit Steam root, connection-log/loginusers/userdata detection, game-only env |
+| P1-08 | Fixed | shared launch environment; effective prefix |
+| P1-09 | Fixed | stopping busy state |
+| P1-10 | Fixed | manifest cache (size/mtime/MD5), stale files archived under `.truckersmp-linux-obsolete/` |
+| P2-01 | Fixed | shared Proton resolution |
+| P2-02 | Fixed | Proton root walking |
+| P2-03 | Fixed | request ids + stale-reply rejection + 60 s hung-request timeout |
+| P2-04 | Fixed | no DNS at resolver construction; scheme-aware default port |
+| P2-05 | Fixed | `flock` on `<data dir>/launcher.lock` for UI/update/launch |
+| P2-06 | Fixed | `xdg-open` child reaped off the UI thread; `xdg-utils` packaged |
+| P2-07 | Fixed, needs SteamAPI smoke test | one launch environment for native and Flatpak |
+| P2-08 | Fixed | explicit `Z:\...` paths passed to the injector |
+| P2-09 | Fixed | launcher sets `TRUCKERSMP_INJECTOR_QUIET=1` |
+| P2-10 | Fixed | unused `ureq` feature removed |
+| P2-11 | Fixed | build inputs and unused env cleaned up |
+| P2-12 | Fixed | API/manifest, per-file and per-sync size limits |
+| P2-13 | Mitigated, documented | upstream only publishes MD5; pinned third-party DLL and trust decision in `THIRD_PARTY_NOTICES.md` |
+| P2-14 | Fixed | fsync temp file + parent directory; invalid config preserved as `config.json.invalid-*` |
+| P2-15 | Fixed | `OsString` `.part` path and percent-encoded URL segments |
+| P3-01 | Fixed | CI quality job |
+| P3-02 | Fixed in CI config, needs real CI run | PKGBUILD/makepkg |
+| P3-03 | Fixed | pinned LinuxDeploy + SHA-256 |
+| P3-04 | Fixed | `THIRD_PARTY_NOTICES.md`, font licenses and Slint terms shipped in DEB/RPM/Arch/AppImage/Nix |
+| P3-05 | Fixed | README refreshed for the module split and new behaviour |
+| P3-06 | Fixed | min sizes, shorter default height |
+| P3-07 | Fixed | Inter and JetBrains Mono bundled under `assets/fonts/`, with licenses |
+| P3-08 | Fixed | two-way overlay binding |
+| P3-09 | Fixed | duplicate reset button removed |
+| P3-10 | Reviewed | notable casts, stack buffers, long functions and duplicate match arms fixed; ~62 pedantic doc/style findings remain and pedantic lints are not enabled |
+| P3-11 | Improved | 7 → 34 unit tests (config, lock, manifest, network limits/encoding, Flatpak helper, UI sequencing/mappings); no live GUI/Flatpak integration tests |
+| P3-12 | Fixed | duplicate AppImage workflow removed |
+| P3-13 | Fixed | Nix source filter |
+
+### Remaining verification on a real system
+
+These need a desktop, Steam, Proton or the release CI and cannot be proven in
+this environment:
+
+- P1-02 mixed native + Flatpak Steam root selection.
+- P1-07 Flatpak login detection, `--filesystem` access without home permission,
+  and Steam/Proton environment separation.
+- P2-07 SteamAPI initialization in both native and Flatpak launches.
+- P2-05 lock contention across two real processes (unit-tested in-process).
+- Live client sync: download limits, manifest fast path, and stale-file archive.
+- Bundled-font rendering and the GUI/Flatpak smoke test.
+- P3-02 a real Arch CI run.
 
 
 

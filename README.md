@@ -44,6 +44,8 @@ selection happen inside the game, exactly as with the official Windows launcher.
   can be overridden with `TMP_D3DCOMPILER_URL`.
 - `xdg-utils` for the dashboard's **Open** button (`xdg-open`); it is a package
   dependency of the DEB, RPM and Arch builds and is wrapped into the Nix package.
+- `python3` for Proton's launcher script when Proton runs on the host. The
+  Steam Flatpak sandbox uses the bundled POSIX shell helper instead.
 - Steam running and signed in while playing (the game and the mod need it).
 
 The native Linux build of the game does **not** need to be running, but keeping
@@ -79,7 +81,6 @@ Build dependencies:
 
 - Rust 1.95+
 - A C compiler and `pkg-config`
-- `python3` (Proton's launcher script uses it)
 - `fontconfig`, `freetype`, `libGL`, `wayland`, `libxkbcommon`, X11 libraries
 - `x86_64-w64-mingw32-gcc` (MinGW-w64) to build the injector
 
@@ -181,7 +182,12 @@ waits for the usual login, and then the game and TruckersMP start in that same
 sandbox. Your Steam library, Proton prefix and login are reused.
 
 The launcher needs the `flatpak` command on `PATH`; it is already present when
-Steam itself is installed as a Flatpak.
+Steam itself is installed as a Flatpak. The login helper is a POSIX `sh`
+script, so the Steam sandbox does not need `python3`, and the Steam root is
+passed both as a sandbox filesystem and as an explicit helper argument. The
+helper detects login from Steam's connection log, `loginusers.vdf`, and
+per-user configuration, with a bounded grace period only when automatic login
+is configured.
 
 ## How it works
 
@@ -191,18 +197,24 @@ Steam itself is installed as a Flatpak.
    `https://update.ets2mp.com/files.json` (with
    `download-new.ets2mp.com` as a download fallback). Missing or changed files
    are downloaded from `download.ets2mp.com` and verified against their MD5.
-   On networks that drop the CDN's Cloudflare address range, the launcher
-   automatically falls back to other reachable Cloudflare edge addresses for
-   the same hostnames (TLS still validates the `ets2mp.com` certificate).
+   A local manifest caches file size and modification time so unchanged files
+   are not re-hashed on every start. Files that TruckersMP stops publishing are
+   moved to `.truckersmp-linux-obsolete/` rather than deleted. On networks that
+   drop the CDN's Cloudflare address range, the launcher falls back to pinned
+   reachable Cloudflare edge addresses for the same hostnames (TLS still
+   validates the `ets2mp.com` certificate); override them with `TMP_CDN_IPS`.
 3. A small Windows helper (`injector/inject.c`, compiled with MinGW) starts the
    game suspended, loads `core_ets2mp.dll` / `core_atsmp.dll` into it, and
    resumes it. This is the same technique used by the official launcher. If the
    core DLL cannot be loaded, the helper aborts the suspended game instead of
    leaving you in single-player without noticing.
-4. The launcher downloads Microsoft's native 64-bit `d3dcompiler_47.dll`,
-   verifies its MD5, installs it into the prefix's `system32`, and sets
-   `WINEDLLOVERRIDES=d3dcompiler_47=n,b`. TruckersMP's D3D11 overlay compiles
-   shaders that Proton's vkd3d compiler crashes on.
+4. The launcher downloads Microsoft's native 64-bit `d3dcompiler_47.dll` from
+   a pinned commit of a third-party mirror, verifies its MD5, installs it into
+   the prefix's `system32`, and sets `WINEDLLOVERRIDES=d3dcompiler_47=n,b`.
+   TruckersMP's D3D11 overlay compiles shaders that Proton's vkd3d compiler
+   crashes on. Upstream only publishes MD5, so this is an integrity check, not
+   a modern authenticity guarantee; see `THIRD_PARTY_NOTICES.md` for the trust
+   decision and mirror override.
 5. Proton runs the helper with `STEAM_COMPAT_DATA_PATH` pointing at the chosen
    prefix and `SteamAppId` set to the game's AppID. With Flatpak Steam, Steam is
    restarted inside a Flatpak sandbox and Proton runs in that same sandbox; this
@@ -226,10 +238,10 @@ To force the software renderer explicitly, start it with
 **"Could not reach the TruckersMP update server"**
 
 The TruckersMP CDN has historically used Cloudflare address ranges that some
-ISPs drop. The launcher resolves `update.ets2mp.com` and
-`download.ets2mp.com` and, if the default addresses are unreachable, retries
-the same hostnames through other working Cloudflare edge addresses. You can
-override the addresses explicitly with a comma-separated list:
+ISPs drop. For the CDN hostnames the launcher also tries a set of pinned
+Cloudflare edge addresses and leaves DNS resolution to the HTTP client, which
+avoids blocking startup on a broken resolver. You can override the addresses
+explicitly with a comma-separated list:
 
 ```bash
 TMP_CDN_IPS=104.26.10.43,172.67.73.225 truckersmp-linux
@@ -290,10 +302,13 @@ src/
   config.rs    XDG paths and JSON settings
   detect.rs    Steam libraries, game installs, Proton versions
   runtime.rs   resolves the final game/Proton/prefix combination
-  launch.rs    Proton command, injector, wineserver handling
+  launch.rs    Proton command, injector, Flatpak helper, wineserver handling
+  flatpak_helper.sh  POSIX shell login/launch helper for the Steam Flatpak
+  lock.rs      inter-process lock for mutating actions
   util.rs      logging and formatting helpers
-  tmp/         TruckersMP API, file manifest and MD5 downloads
+  tmp/         TruckersMP API, manifest cache and MD5 downloads
   ui/          Slint UI bridge, actions, events, state and workers
+assets/fonts/  bundled Inter and JetBrains Mono fonts and their licenses
 ui/
   app.slint    window shell, rail, game switch and page routing
   theme.slint  shared colour tokens
@@ -312,3 +327,8 @@ use a prebuilt helper instead (useful for packaging). Set `MINGW_CC` and
 MIT. The injector is based on the technique and code of
 [truckersmp-cli](https://github.com/truckersmp-cli/truckersmp-cli) (MIT); see
 `injector/README.md`.
+
+Release packages and the AppImage include `THIRD_PARTY_NOTICES.md`, which lists
+the Rust dependency licenses, the Slint royalty-free license terms, the bundled
+font licenses, and the trust decision for the third-party
+`d3dcompiler_47.dll` mirror.

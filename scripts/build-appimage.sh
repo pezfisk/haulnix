@@ -101,6 +101,11 @@ mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 cp assets/truckersmp-linux.png \
     "$APPDIR/usr/share/icons/hicolor/256x256/apps/truckersmp-linux.png"
 cp assets/truckersmp-linux.desktop "$APPDIR/"
+mkdir -p "$APPDIR/usr/share/doc/truckersmp-linux/fonts"
+cp LICENSE THIRD_PARTY_NOTICES.md "$APPDIR/usr/share/doc/truckersmp-linux/"
+cp assets/fonts/OFL-Inter.txt assets/fonts/OFL-JetBrainsMono.txt \
+    assets/fonts/LICENSE-NerdFonts.txt \
+    "$APPDIR/usr/share/doc/truckersmp-linux/fonts/"
 
 echo "Running linuxdeploy…"
 export LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
