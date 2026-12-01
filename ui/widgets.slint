@@ -61,6 +61,64 @@ export component Panel inherits Rectangle {
     @children
 }
 
+// Label, one-line text input, optional placeholder and hint. Used by Settings
+// and the Mods page.
+export component Field inherits VerticalLayout {
+    in property <string> label: "";
+    in property <string> hint: "";
+    in property <string> placeholder: "";
+    in-out property <string> value: "";
+
+    cross-axis-alignment: stretch;
+    spacing: 6px;
+
+    Text {
+        text: root.label;
+        color: Theme.muted;
+        font-size: 11px;
+        font-weight: 600;
+    }
+    Rectangle {
+        height: 36px;
+        border-radius: 4px;
+        background: Theme.input;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        Text {
+            visible: root.value == "" && root.placeholder != "";
+            x: 10px;
+            width: parent.width - 20px;
+            height: parent.height;
+            text: root.placeholder;
+            color: Theme.faint;
+            font-family: Theme.font-mono;
+            font-size: 11px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        TextInput {
+            x: 10px;
+            width: parent.width - 20px;
+            height: parent.height;
+            text <=> root.value;
+            color: Theme.text;
+            font-family: Theme.font-mono;
+            font-size: 11px;
+            single-line: true;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        visible: root.hint != "";
+        text: root.hint;
+        color: Theme.faint;
+        font-size: 9px;
+        wrap: word-wrap;
+    }
+}
+
 // The large orange action at the top of Home.
 export component LaunchButton inherits Rectangle {
     in property <string> label: "";

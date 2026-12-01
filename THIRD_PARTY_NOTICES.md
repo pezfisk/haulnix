@@ -147,6 +147,7 @@ at a trusted mirror for offline or packaged installs.
 | `bytemuck_derive` | 1.12.1 | Zlib OR Apache-2.0 OR MIT |
 | `byteorder-lite` | 0.1.0 | Unlicense OR MIT |
 | `bytes` | 1.12.2 | MIT |
+| `bzip2` | 0.6.1 | MIT OR Apache-2.0 |
 | `calloop` | 0.13.0 | MIT |
 | `calloop` | 0.14.5 | MIT |
 | `calloop-wayland-source` | 0.3.0 | MIT |
@@ -167,12 +168,14 @@ at a trusted mirror for offline or packaged installs.
 | `const-field-offset` | 0.2.1 | MIT OR Apache-2.0 |
 | `const-field-offset-macro` | 0.2.1 | MIT OR Apache-2.0 |
 | `const-oid` | 0.10.3 | Apache-2.0 OR MIT |
+| `constant_time_eq` | 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | `convert_case` | 0.10.0 | MIT |
 | `core-foundation` | 0.9.4 | MIT OR Apache-2.0 |
 | `core-foundation-sys` | 0.8.7 | MIT OR Apache-2.0 |
 | `core-graphics` | 0.23.2 | MIT OR Apache-2.0 |
 | `core-graphics-types` | 0.1.3 | MIT OR Apache-2.0 |
 | `countme` | 3.0.1 | MIT OR Apache-2.0 |
+| `cpufeatures` | 0.3.1 | MIT OR Apache-2.0 |
 | `crc32fast` | 1.5.5 | MIT OR Apache-2.0 |
 | `critical-section` | 1.2.0 | MIT OR Apache-2.0 |
 | `crossbeam-channel` | 0.5.17 | MIT OR Apache-2.0 |
@@ -315,6 +318,7 @@ at a trusted mirror for offline or packaged installs.
 | `khronos_api` | 3.1.0 | Apache-2.0 |
 | `kurbo` | 0.13.1 | Apache-2.0 OR MIT |
 | `lazy_static` | 1.5.1 | MIT OR Apache-2.0 |
+| `libbz2-rs-sys` | 0.2.7 | bzip2-1.0.6 |
 | `libc` | 0.2.191 | MIT OR Apache-2.0 |
 | `libloading` | 0.8.9 | ISC |
 | `libm` | 0.2.16 | MIT |
@@ -331,6 +335,7 @@ at a trusted mirror for offline or packaged installs.
 | `lyon_extra` | 1.1.0 | MIT OR Apache-2.0 |
 | `lyon_geom` | 1.0.20 | MIT OR Apache-2.0 |
 | `lyon_path` | 1.0.19 | MIT OR Apache-2.0 |
+| `lzma-rust2` | 0.26.0 | Apache-2.0 |
 | `md-5` | 0.11.0 | MIT OR Apache-2.0 |
 | `memchr` | 2.8.3 | Unlicense OR MIT |
 | `memmap2` | 0.9.12 | MIT OR Apache-2.0 |
@@ -377,6 +382,7 @@ at a trusted mirror for offline or packaged installs.
 | `objc2-ui-kit` | 0.2.2 | MIT |
 | `objc2-ui-kit` | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | `objc2-uniform-type-identifiers` | 0.2.2 | MIT |
+| `objc2-uniform-type-identifiers` | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | `objc2-user-notifications` | 0.2.2 | MIT |
 | `once_cell` | 1.21.4 | MIT OR Apache-2.0 |
 | `option-ext` | 0.2.0 | MPL-2.0 |
@@ -408,10 +414,12 @@ at a trusted mirror for offline or packaged installs.
 | `plain` | 0.2.3 | MIT/Apache-2.0 |
 | `png` | 0.18.1 | MIT OR Apache-2.0 |
 | `polling` | 3.11.0 | Apache-2.0 OR MIT |
+| `pollster` | 1.0.3 | MIT OR Apache-2.0 |
 | `polycool` | 0.4.0 | MIT OR Apache-2.0 |
 | `portable-atomic` | 1.15.0 | Apache-2.0 OR MIT |
 | `portable-atomic-util` | 0.2.8 | Apache-2.0 OR MIT |
 | `potential_utf` | 0.1.6 | Unicode-3.0 |
+| `ppmd-rust` | 1.5.2 | CC0-1.0 OR MIT-0 |
 | `presser` | 0.3.1 | MIT OR Apache-2.0 |
 | `prettyplease` | 0.3.0 | MIT OR Apache-2.0 |
 | `proc-macro-crate` | 3.5.0 | MIT OR Apache-2.0 |
@@ -439,6 +447,7 @@ at a trusted mirror for offline or packaged installs.
 | `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 |
 | `renderdoc-sys` | 1.1.0 | MIT OR Apache-2.0 |
 | `resvg` | 0.49.0 | Apache-2.0 OR MIT |
+| `rfd` | 0.18.0 | MIT |
 | `rgb` | 0.8.53 | MIT |
 | `ring` | 0.17.14 | Apache-2.0 AND ISC |
 | `rowan` | 0.17.0 | MIT OR Apache-2.0 |
@@ -465,6 +474,8 @@ at a trusted mirror for offline or packaged installs.
 | `serde_json` | 1.0.154 | MIT OR Apache-2.0 |
 | `serde_repr` | 0.1.21 | MIT OR Apache-2.0 |
 | `serde_spanned` | 1.1.3 | MIT OR Apache-2.0 |
+| `sevenz-rust2` | 0.27.0 | Apache-2.0 |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 |
 | `shell-words` | 1.1.1 | MIT/Apache-2.0 |
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 |
 | `signal-hook-registry` | 1.4.8 | MIT OR Apache-2.0 |
@@ -530,6 +541,7 @@ at a trusted mirror for offline or packaged installs.
 | `tracing-core` | 0.1.36 | MIT |
 | `ttf-parser` | 0.25.1 | MIT OR Apache-2.0 |
 | `typed-index-collections` | 3.5.0 | MIT OR Apache-2.0 |
+| `typed-path` | 0.13.0 | MIT OR Apache-2.0 |
 | `typenum` | 1.20.1 | MIT OR Apache-2.0 |
 | `uds_windows` | 1.2.1 | MIT |
 | `unicase` | 2.10.0 | MIT OR Apache-2.0 |
@@ -640,11 +652,14 @@ at a trusted mirror for offline or packaged installs.
 | `zerofrom` | 0.1.8 | Unicode-3.0 |
 | `zerofrom-derive` | 0.1.8 | Unicode-3.0 |
 | `zeroize` | 1.9.2 | Apache-2.0 OR MIT |
+| `zeroize_derive` | 1.5.0 | Apache-2.0 OR MIT |
 | `zerotrie` | 0.2.5 | Unicode-3.0 |
 | `zerovec` | 0.11.9 | Unicode-3.0 |
 | `zerovec-derive` | 0.11.7 | Unicode-3.0 |
+| `zip` | 9.9.0 | MIT |
 | `zlib-rs` | 0.6.8 | Zlib |
 | `zmij` | 1.0.23 | MIT |
+| `zopfli` | 0.8.4 | Apache-2.0 |
 | `zune-core` | 0.5.3 | MIT OR Apache-2.0 OR Zlib |
 | `zune-jpeg` | 0.5.15 | MIT OR Apache-2.0 OR Zlib |
 | `zvariant` | 5.15.1 | MIT |

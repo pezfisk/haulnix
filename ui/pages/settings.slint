@@ -2,7 +2,7 @@
 import { ScrollView, AboutSlint } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { ProtonInfo } from "../types.slint";
-import { GhostButton, Panel, ProtonRow, Segment, Toggle } from "../widgets.slint";
+import { Field, GhostButton, Panel, ProtonRow, Segment, Toggle } from "../widgets.slint";
 
 component SectionHeader inherits VerticalLayout {
     in property <string> title: "";
@@ -24,47 +24,6 @@ component SectionHeader inherits VerticalLayout {
     }
 }
 
-component Field inherits VerticalLayout {
-    in property <string> label: "";
-    in property <string> hint: "";
-    in-out property <string> value: "";
-
-    cross-axis-alignment: stretch;
-    spacing: 6px;
-
-    Text {
-        text: root.label;
-        color: Theme.muted;
-        font-size: 11px;
-        font-weight: 600;
-    }
-    Rectangle {
-        height: 36px;
-        border-radius: 4px;
-        background: Theme.input;
-        border-width: 1px;
-        border-color: Theme.border;
-        TextInput {
-            x: 10px;
-            width: parent.width - 20px;
-            height: parent.height;
-            text <=> root.value;
-            color: Theme.text;
-            font-family: Theme.font-mono;
-            font-size: 11px;
-            single-line: true;
-            vertical-alignment: center;
-        }
-    }
-    Text {
-        visible: root.hint != "";
-        text: root.hint;
-        color: Theme.faint;
-        font-size: 9px;
-        wrap: word-wrap;
-    }
-}
-
 export component SettingsPage inherits ScrollView {
     content-width: self.width;
     in property <string> game-name: "";
@@ -76,9 +35,11 @@ export component SettingsPage inherits ScrollView {
     in property <bool> game-path-is-auto: false;
     in-out property <string> settings-prefix: "";
     in-out property <string> settings-mod-dir: "";
+    in-out property <string> settings-game-mod-dir: "";
     in-out property <string> settings-extra-args: "";
     in property <string> effective-prefix: "";
     in property <string> effective-mod-dir: "";
+    in property <string> effective-game-mod-dir: "";
     in property <string> data-dir: "";
     in property <string> log-path: "";
 
@@ -295,6 +256,38 @@ export component SettingsPage inherits ScrollView {
                     font-family: Theme.font-mono;
                     font-size: 9px;
                     overflow: elide;
+                }
+            }
+        }
+
+        Panel {
+            width: root.width - 60px;
+            VerticalLayout {
+                cross-axis-alignment: stretch;
+                padding: 16px;
+                spacing: 12px;
+
+                SectionHeader {
+                    title: "Game mods";
+                    description: "Where the game reads regular .scs mods. This is separate from the TruckersMP client directory above.";
+                }
+
+                Field {
+                    label: "Game mod directory (current game)";
+                    value <=> root.settings-game-mod-dir;
+                }
+                Text {
+                    text: "Effective: " + root.effective-game-mod-dir;
+                    color: Theme.faint;
+                    font-family: Theme.font-mono;
+                    font-size: 9px;
+                    overflow: elide;
+                }
+                Text {
+                    text: "Leave empty to use the Proton prefix's Documents folder. The in-game mod manager still enables each mod per profile.";
+                    color: Theme.faint;
+                    font-size: 10px;
+                    wrap: word-wrap;
                 }
             }
         }

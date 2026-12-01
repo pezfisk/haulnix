@@ -1,0 +1,383 @@
+// Mods: install local game mods into the game's mod folder and manage them.
+// Mods are enabled per profile in the in-game mod manager, not here.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { ModInfo, ModTone } from "../types.slint";
+import { Field, GhostButton, Panel } from "../widgets.slint";
+
+component PrimaryButton inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> active: true;
+    callback clicked();
+
+    height: 30px;
+    width: primary-label.preferred-width + 28px;
+    border-radius: 4px;
+    background: !root.active
+        ? Theme.surface-2
+        : (primary-touch.has-hover ? Theme.accent-soft : Theme.accent);
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : Theme.border;
+    animate background { duration: 120ms; }
+
+    primary-touch := TouchArea {
+        enabled: root.active;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    primary-label := Text {
+        text: root.label;
+        color: root.active ? Theme.on-accent : Theme.faint;
+        font-size: 11px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component ModRow inherits Rectangle {
+    in property <ModInfo> info;
+    callback uninstall();
+
+    property <color> tone-color: root.info.tone == ModTone.ok ? Theme.success
+        : root.info.tone == ModTone.warning ? Theme.warning
+        : Theme.danger;
+
+    height: 62px;
+    background: transparent;
+
+    HorizontalLayout {
+        padding-left: 2px;
+        padding-right: 2px;
+        spacing: 10px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+
+            HorizontalLayout {
+                cross-axis-alignment: center;
+                spacing: 8px;
+                Text {
+                    text: root.info.title;
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: 500;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Rectangle {
+                    height: 18px;
+                    width: version-label.preferred-width + 12px;
+                    border-radius: 3px;
+                    background: Theme.input;
+                    border-width: 1px;
+                    border-color: root.tone-color;
+                    version-label := Text {
+                        text: root.info.version == "" ? "unknown" : root.info.version;
+                        color: root.tone-color;
+                        font-family: Theme.font-mono;
+                        font-size: 9px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            Text {
+                text: "by " + root.info.author;
+                color: Theme.muted;
+                font-size: 10px;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 4px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: root.tone-color;
+                    }
+                }
+                Text {
+                    text: root.info.detail;
+                    color: Theme.faint;
+                    font-size: 10px;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+            }
+        }
+
+        Text {
+            text: root.info.files + (root.info.files == 1 ? " file" : " files");
+            color: Theme.faint;
+            font-size: 10px;
+            width: 56px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            GhostButton {
+                label: "Uninstall";
+                clicked => { root.uninstall(); }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.separator;
+    }
+}
+
+export component ModsPage inherits VerticalLayout {
+    in property <[ModInfo]> mods: [];
+    in property <string> mod-dir: "";
+    in-out property <string> install-path: "";
+    in property <string> status: "";
+    in property <string> notice: "";
+    in property <bool> busy: false;
+    in property <bool> running: false;
+    in property <float> progress: -1;
+
+    callback install-requested();
+    callback browse-requested();
+    callback uninstall-requested(string);
+    callback reveal-requested();
+    callback refresh-requested();
+
+    padding: 26px;
+    cross-axis-alignment: stretch;
+    spacing: 14px;
+
+    VerticalLayout {
+        spacing: 2px;
+        Text {
+            text: "Mods";
+            color: Theme.text;
+            font-size: 20px;
+            font-weight: 600;
+        }
+        Text {
+            text: "Installed mods go into the game's mod folder and are enabled per profile in the in-game mod manager.";
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
+
+    // ------------------------------------------------------------ approval note
+    Panel {
+        HorizontalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Rectangle {
+                width: 3px;
+                border-radius: 2px;
+                background: Theme.warning;
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: "TruckersMP only allows approved mods";
+                    color: Theme.warning;
+                    font-size: 11px;
+                    font-weight: 600;
+                }
+                Text {
+                    text: "The launcher does not check multiplayer approval. Verify a mod before joining a server; unapproved gameplay mods can get you kicked or banned.";
+                    color: Theme.muted;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- install panel
+    Panel {
+        VerticalLayout {
+            cross-axis-alignment: stretch;
+            padding: 14px;
+            spacing: 8px;
+
+            Text {
+                text: "Install a mod";
+                color: Theme.text;
+                font-size: 14px;
+                font-weight: 600;
+            }
+
+            Field {
+                label: "Mod package — .scs, .zip, or a multi-part .7z.001";
+                placeholder: "/path/to/mod.scs or pack.zip";
+                value <=> root.install-path;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+
+                PrimaryButton {
+                    label: "Install";
+                    active: !root.busy && !root.running && root.install-path != "";
+                    clicked => { root.install-requested(); }
+                }
+                GhostButton {
+                    label: "Browse…";
+                    clicked => { root.browse-requested(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                GhostButton {
+                    label: "Open mod folder";
+                    clicked => { root.reveal-requested(); }
+                }
+                GhostButton {
+                    label: "Refresh";
+                    clicked => { root.refresh-requested(); }
+                }
+            }
+
+            Text {
+                text: root.mod-dir == ""
+                    ? "Mod folder not set — choose it in Settings."
+                    : "Mod folder: " + root.mod-dir;
+                color: root.mod-dir == "" ? Theme.warning : Theme.faint;
+                font-family: Theme.font-mono;
+                font-size: 9px;
+                overflow: elide;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------- status
+    VerticalLayout {
+        visible: root.status != "" || root.busy || root.progress >= 0;
+        spacing: 6px;
+
+        HorizontalLayout {
+            height: 18px;
+            spacing: 8px;
+            Text {
+                visible: root.busy;
+                text: "Working…";
+                color: Theme.accent;
+                font-size: 11px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.status;
+                color: root.busy ? Theme.muted : Theme.text;
+                font-size: 11px;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        if root.progress >= 0 : Rectangle {
+            height: 5px;
+            border-radius: 3px;
+            background: Theme.separator;
+            Rectangle {
+                width: parent.width * root.progress;
+                height: parent.height;
+                border-radius: 3px;
+                background: Theme.accent;
+                animate width { duration: 120ms; }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- installed list
+    Panel {
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            cross-axis-alignment: stretch;
+            padding: 14px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                height: 20px;
+                spacing: 8px;
+                Text {
+                    text: "Installed mods";
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.mods.length == 0
+                        ? "none yet"
+                        : root.mods.length + (root.mods.length == 1 ? " mod" : " mods");
+                    color: Theme.faint;
+                    font-size: 10px;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+
+            if root.mods.length == 0 : VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                cross-axis-alignment: center;
+                spacing: 5px;
+
+                Text {
+                    text: "No mods installed yet";
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "Accepted formats: .scs packages, .zip packs, and .7z packs (choose the .001 part for multi-part archives).";
+                    color: Theme.faint;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "Use Browse… or paste the full path above.";
+                    color: Theme.muted;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                }
+            }
+
+            ScrollView {
+                visible: root.mods.length > 0;
+                VerticalLayout {
+                    for m in root.mods : ModRow {
+                        info: m;
+                        uninstall => { root.uninstall-requested(m.id); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------- notice
+    if root.notice != "" : Text {
+        text: root.notice;
+        color: Theme.faint;
+        font-size: 10px;
+        wrap: word-wrap;
+    }
+}

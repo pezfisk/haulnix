@@ -108,6 +108,36 @@ impl AppUi {
                 app.clear_activity();
             }
         });
+        let app = weak.clone();
+        self.ui.on_mods_install(move || {
+            if let Some(app) = app.upgrade() {
+                app.install_mod_from_field();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_mods_browse(move || {
+            if let Some(app) = app.upgrade() {
+                app.browse_mod();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_mods_uninstall(move |id| {
+            if let Some(app) = app.upgrade() {
+                app.uninstall_mod(id.as_str());
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_mods_reveal(move || {
+            if let Some(app) = app.upgrade() {
+                app.reveal_mods();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_mods_refresh(move || {
+            if let Some(app) = app.upgrade() {
+                app.refresh_mods();
+            }
+        });
         let app = weak;
         self.ui.on_open_url(move |url| {
             if let Some(app) = app.upgrade() {
@@ -210,6 +240,20 @@ impl AppUi {
             Event::SyncFinished(result) => self.finish_sync(result),
             Event::Launched(result) => self.finish_launch(result),
             Event::Stopped => self.finish_stop(),
+            Event::ModFilePicked(Some(path)) => {
+                self.ui.set_page(AppPage::Mods);
+                self.ui
+                    .set_mod_install_path(path.to_string_lossy().to_string().into());
+                self.ui
+                    .set_mod_notice("Selected. Press Install to continue.".into());
+            }
+            Event::ModFilePicked(None) => {}
+            Event::ModProgress { text, fraction } => {
+                self.ui.set_mod_status(text.into());
+                self.ui.set_progress(fraction);
+            }
+            Event::ModInstalled(result) => self.finish_mod_install(result),
+            Event::ModUninstalled(result) => self.finish_mod_uninstall(result),
         }
     }
 

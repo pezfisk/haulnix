@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 use std::thread;
 
 use crate::launch;
+use crate::mods;
 use crate::runtime;
 use crate::tmp::{self, SyncEvent, SyncOutcome};
 use crate::util;
@@ -351,6 +352,7 @@ impl AppUi {
         let game_path = self.ui.get_settings_game_path().to_string();
         let prefix = self.ui.get_settings_prefix().to_string();
         let mod_dir = self.ui.get_settings_mod_dir().to_string();
+        let game_mod_dir = self.ui.get_settings_game_mod_dir().to_string();
         let extra_args = self.ui.get_settings_extra_args().to_string();
         let rendering = crate::model::Rendering::from_index(self.ui.get_rendering_index());
         let overlay = self.ui.get_overlay_enabled();
@@ -379,6 +381,14 @@ impl AppUi {
             } else {
                 Some(PathBuf::from(mod_dir.trim()))
             };
+            config.set_game_mods_dir(
+                current_game,
+                if game_mod_dir.trim().is_empty() {
+                    None
+                } else {
+                    Some(PathBuf::from(game_mod_dir.trim()))
+                },
+            );
             config.extra_args = extra_args;
             config.rendering = rendering;
             config.enable_overlay = overlay;
@@ -405,6 +415,7 @@ impl AppUi {
         self.with_config_mut(|config| {
             let game = config.game;
             config.set_game_path(game, None);
+            config.set_game_mods_dir(game, None);
             config.prefix_path = None;
             config.proton_path = None;
         });
@@ -424,6 +435,8 @@ impl AppUi {
             config.ats_path = None;
             config.prefix_path = None;
             config.mod_dir = None;
+            config.ets2_mod_dir = None;
+            config.ats_mod_dir = None;
             config.proton_path = None;
         });
         // The previous mod state described a different directory and game path.
@@ -441,36 +454,235 @@ impl AppUi {
         if !url.starts_with("https://") {
             return;
         }
-        // Do not inherit the launcher's stdio: xdg-open may be a shell wrapper
-        // that keeps a piped stream open long after the browser has started.
-        let child = Command::new("xdg-open")
-            .arg(url)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        let mut child = match child {
-            Ok(child) => child,
-            Err(error) => {
-                self.log(format!("Could not open {url}: {error}"));
-                return;
-            }
-        };
-        // Reap the helper instead of leaving a zombie behind. The wait is
-        // quick in practice (xdg-open only hands the URL to the browser), but
-        // keep it off the UI thread since a broken desktop can stall it.
+        self.open_with_xdg(std::ffi::OsString::from(url), url.to_string());
+    }
+
+    /// Hand a URL or folder to `xdg-open` without inheriting the launcher's
+    /// stdio and without blocking the UI while the helper runs.
+    fn open_with_xdg(&self, target: std::ffi::OsString, label: String) {
         let paths = self.shared.paths.clone();
-        let url = url.to_string();
-        thread::spawn(move || match child.wait() {
-            Ok(status) if status.success() => {}
-            Ok(status) => util::log_line(
-                &paths,
-                &format!("Opening {url}: xdg-open exited with {status}"),
-            ),
-            Err(error) => util::log_line(
-                &paths,
-                &format!("Opening {url}: could not wait for xdg-open: {error}"),
-            ),
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let report = |message: String| {
+                util::log_line(&paths, &message);
+                let _ = tx.send(Event::Log(message));
+            };
+            let child = Command::new("xdg-open")
+                .arg(&target)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+            let mut child = match child {
+                Ok(child) => child,
+                Err(error) => {
+                    report(format!("Opening {label}: {error}"));
+                    return;
+                }
+            };
+            match child.wait() {
+                Ok(status) if status.success() => {}
+                Ok(status) => report(format!("Opening {label}: xdg-open exited with {status}")),
+                Err(error) => report(format!(
+                    "Opening {label}: could not wait for xdg-open: {error}"
+                )),
+            }
         });
+    }
+
+    pub(super) fn install_mod_from_field(&self) {
+        let path = self.ui.get_mod_install_path().to_string();
+        let path = path.trim();
+        if path.is_empty() {
+            self.set_mod_notice("Choose a mod package first");
+            return;
+        }
+        self.install_mod(PathBuf::from(path));
+    }
+
+    fn begin_mod_operation(
+        &self,
+        action: String,
+        status: &str,
+        progress: f32,
+    ) -> Option<mods::Location> {
+        if self.shared.running.load(Ordering::SeqCst) {
+            self.set_mod_notice("Stop the game before changing mods");
+            return None;
+        }
+        if self.shared.busy.swap(true, Ordering::SeqCst) {
+            self.set_mod_notice("Another operation is already running");
+            return None;
+        }
+
+        let location = self.mods_location();
+        if !location.available() {
+            self.shared.busy.store(false, Ordering::SeqCst);
+            self.set_mod_notice(super::state::PREFIX_MISSING_NOTICE);
+            return None;
+        }
+
+        self.clear_status_override();
+        self.ui.set_busy(true);
+        self.ui.set_progress(progress);
+        self.ui.set_mod_status(status.into());
+        self.ui.set_mod_notice("".into());
+        self.log(action);
+        Some(location)
+    }
+
+    fn end_mod_operation(&self) {
+        self.shared.busy.store(false, Ordering::SeqCst);
+        self.ui.set_busy(false);
+        self.ui.set_progress(-1.0);
+    }
+
+    pub(super) fn install_mod(&self, path: PathBuf) {
+        let Some(location) = self.begin_mod_operation(
+            format!("Installing the game mod {}", path.display()),
+            "Inspecting the mod package…",
+            0.02,
+        ) else {
+            return;
+        };
+
+        self.ui.set_page(AppPage::Mods);
+        let mod_dir = location.mod_dir;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = mods::install(&path, &mod_dir, |event| {
+                let _ = tx.send(Event::ModProgress {
+                    text: event.status,
+                    fraction: event.fraction,
+                });
+            })
+            .map_err(|error| format!("{error:#}"));
+            let _ = tx.send(Event::ModInstalled(result));
+        });
+    }
+
+    pub(super) fn finish_mod_install(
+        &self,
+        result: std::result::Result<mods::InstallOutcome, String>,
+    ) {
+        self.end_mod_operation();
+        match result {
+            Ok(outcome) => {
+                let mut summary = format!("Installed {}", outcome.package.title);
+                if outcome.replaced {
+                    summary.push_str(" (updated)");
+                }
+                if outcome.archived > 0 {
+                    summary.push_str(&format!(
+                        "; {} old file(s) moved to the obsolete folder",
+                        outcome.archived
+                    ));
+                }
+                self.log(&summary);
+                self.ui.set_mod_status("Mod installed".into());
+                self.ui.set_mod_notice(summary.into());
+                self.ui.set_mod_install_path("".into());
+                self.refresh_local();
+                self.refresh_status();
+            }
+            Err(error) => {
+                self.log(format!("Could not install the game mod: {error}"));
+                self.ui.set_mod_status("Install failed".into());
+                self.ui.set_mod_notice(error.into());
+                self.refresh_status();
+            }
+        }
+    }
+
+    pub(super) fn uninstall_mod(&self, id: &str) {
+        let Some(location) = self.begin_mod_operation(
+            format!("Removing the game mod {id}"),
+            "Removing the mod…",
+            0.0,
+        ) else {
+            return;
+        };
+
+        let id = id.to_string();
+        let mod_dir = location.mod_dir;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result =
+                mods::uninstall(&mod_dir, &id, false).map_err(|error| format!("{error:#}"));
+            let _ = tx.send(Event::ModUninstalled(result));
+        });
+    }
+
+    pub(super) fn finish_mod_uninstall(
+        &self,
+        result: std::result::Result<mods::UninstallOutcome, String>,
+    ) {
+        self.end_mod_operation();
+        match result {
+            Ok(outcome) => {
+                let summary = format!(
+                    "Removed {} mod file(s){}",
+                    outcome.removed,
+                    if outcome.missing > 0 {
+                        format!("; {} already missing", outcome.missing)
+                    } else {
+                        String::new()
+                    }
+                );
+                self.log(&summary);
+                self.ui.set_mod_status("Mod removed".into());
+                self.ui.set_mod_notice(summary.into());
+                self.refresh_local();
+                self.refresh_status();
+            }
+            Err(error) => {
+                self.log(format!("Could not remove the game mod: {error}"));
+                self.ui.set_mod_status("Removal failed".into());
+                self.ui.set_mod_notice(error.into());
+                self.refresh_status();
+            }
+        }
+    }
+
+    pub(super) fn browse_mod(&self) {
+        if self.shared.busy.load(Ordering::SeqCst) || self.shared.running.load(Ordering::SeqCst) {
+            self.set_mod_notice("Finish the current operation before choosing a mod");
+            return;
+        }
+
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let mut dialog = rfd::FileDialog::new()
+                .set_title("Select a mod package")
+                .add_filter("Mod packages", &["scs", "zip", "7z", "001"]);
+            if let Some(home) = dirs::home_dir() {
+                dialog = dialog.set_directory(home);
+            }
+            let _ = tx.send(Event::ModFilePicked(dialog.pick_file()));
+        });
+    }
+
+    pub(super) fn reveal_mods(&self) {
+        let dir = self.mods_location().mod_dir;
+        if !dir.is_dir() {
+            self.set_mod_notice("The mod folder does not exist yet; install a mod first");
+            return;
+        }
+        let label = dir.display().to_string();
+        self.open_with_xdg(dir.into_os_string(), label);
+    }
+
+    pub(super) fn refresh_mods(&self) {
+        if self.shared.busy.load(Ordering::SeqCst) || self.shared.running.load(Ordering::SeqCst) {
+            self.set_mod_notice("Finish the current operation before refreshing mods");
+            return;
+        }
+        self.refresh_local();
+        self.ui.set_mod_status("Mod list refreshed".into());
+        self.log("Refreshed the installed game mods");
+    }
+
+    fn set_mod_notice(&self, message: impl Into<String>) {
+        self.ui.set_mod_notice(message.into().into());
     }
 }

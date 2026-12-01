@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::{Component, Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::model::Game;
+use crate::util::{modified_nanos, safe_relative_path, unix_timestamp, write_atomic};
 
 use super::MAX_SYNC_BYTES;
 use super::RemoteFile;
@@ -247,12 +247,8 @@ fn load_manifest(mod_dir: &Path) -> Option<Manifest> {
 
 fn save_manifest(mod_dir: &Path, manifest: &Manifest) -> Result<()> {
     let text = serde_json::to_string_pretty(manifest)?;
-    let destination = manifest_path(mod_dir);
-    let temporary = destination.with_extension("json.tmp");
-    fs::write(&temporary, text)
-        .with_context(|| format!("could not write {}", temporary.display()))?;
-    fs::rename(&temporary, &destination).with_context(|| "could not save the client manifest")?;
-    Ok(())
+    write_atomic(&manifest_path(mod_dir), text.as_bytes())
+        .with_context(|| "could not save the client manifest")
 }
 
 fn manifest_cache(manifest: Option<&Manifest>) -> HashMap<String, CachedFile> {
@@ -326,39 +322,6 @@ fn file_signature(path: &Path) -> Option<(u64, u64)> {
     Some((metadata.len(), modified_nanos(&metadata)?))
 }
 
-fn modified_nanos(metadata: &fs::Metadata) -> Option<u64> {
-    u64::try_from(
-        metadata
-            .modified()
-            .ok()?
-            .duration_since(UNIX_EPOCH)
-            .ok()?
-            .as_nanos(),
-    )
-    .ok()
-}
-
-/// Accept only plain relative paths. Absolute paths, `..`, `.` and platform
-/// prefixes are rejected so a tampered manifest cannot point outside the mod
-/// directory.
-fn safe_relative_path(path: &str) -> Option<&Path> {
-    if path.is_empty() {
-        return None;
-    }
-    let path = Path::new(path);
-    if path.is_absolute() || path.has_root() {
-        return None;
-    }
-    let mut saw_normal = false;
-    for component in path.components() {
-        match component {
-            Component::Normal(_) => saw_normal = true,
-            _ => return None,
-        }
-    }
-    saw_normal.then_some(path)
-}
-
 /// Move files that appeared in the previous manifest but are absent from the
 /// new remote list into an archive directory under the mod directory. Returns
 /// the number of files archived.
@@ -416,20 +379,14 @@ fn archive_obsolete(
     archived
 }
 
-fn unix_timestamp() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
         CachedFile, MANIFEST_VERSION, Manifest, ManifestFile, archive_obsolete,
         cached_metadata_matches, file_signature, load_manifest, manifest_cache, manifest_path,
-        modified_nanos, safe_relative_path, save_manifest,
+        save_manifest,
     };
+    use crate::util::{modified_nanos, safe_relative_path};
     use std::collections::HashSet;
     use std::fs;
     use std::path::PathBuf;

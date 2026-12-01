@@ -22,6 +22,7 @@ use crate::config::{AppPaths, Config};
 use crate::detect::Detection;
 use crate::launch::LaunchOptions;
 use crate::model::Game;
+use crate::mods;
 use crate::tmp::{self, Server, SyncOutcome};
 use crate::util;
 
@@ -80,11 +81,12 @@ fn server_game_kind(game: &str) -> GameKind {
 /// Map the legacy `TRUCKERSMP_LINUX_PAGE` index to a page, keeping the
 /// previous clamping behaviour for out-of-range values.
 fn page_from_index(index: i32) -> AppPage {
-    match index.clamp(0, 3) {
+    match index.clamp(0, 4) {
         0 => AppPage::Home,
         1 => AppPage::Servers,
         2 => AppPage::Settings,
-        _ => AppPage::Logs,
+        3 => AppPage::Logs,
+        _ => AppPage::Mods,
     }
 }
 
@@ -196,6 +198,13 @@ enum Event {
     SyncFinished(std::result::Result<SyncOutcome, String>),
     Launched(std::result::Result<Child, String>),
     Stopped,
+    ModFilePicked(Option<PathBuf>),
+    ModProgress {
+        text: String,
+        fraction: f32,
+    },
+    ModInstalled(std::result::Result<mods::InstallOutcome, String>),
+    ModUninstalled(std::result::Result<mods::UninstallOutcome, String>),
 }
 
 struct AppUi {
@@ -418,7 +427,8 @@ mod tests {
         assert_eq!(page_from_index(1), AppPage::Servers);
         assert_eq!(page_from_index(2), AppPage::Settings);
         assert_eq!(page_from_index(3), AppPage::Logs);
-        assert_eq!(page_from_index(99), AppPage::Logs);
+        assert_eq!(page_from_index(4), AppPage::Mods);
+        assert_eq!(page_from_index(99), AppPage::Mods);
 
         assert_eq!(server_filter_from_index(-1), ServerFilter::All);
         assert_eq!(server_filter_from_index(1), ServerFilter::Ets2);
