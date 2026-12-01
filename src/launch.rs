@@ -187,20 +187,16 @@ fn initialize_prefix(options: &LaunchOptions) -> Result<()> {
     Ok(())
 }
 
-pub fn prepare_injector(destination: &Path) -> Result<PathBuf> {
-    if let Some(parent) = destination.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("could not create {}", parent.display()))?;
-    }
-    let current = fs::read(destination).ok();
-    if current.as_deref() != Some(INJECTOR_BYTES) {
-        let temporary = destination.with_extension("exe.tmp");
-        fs::write(&temporary, INJECTOR_BYTES)
-            .with_context(|| format!("could not write {}", temporary.display()))?;
-        fs::rename(&temporary, destination)
+fn install_embedded(destination: &Path, bytes: &[u8]) -> Result<PathBuf> {
+    if fs::read(destination).ok().as_deref() != Some(bytes) {
+        crate::util::write_atomic(destination, bytes)
             .with_context(|| format!("could not install {}", destination.display()))?;
     }
     Ok(destination.to_path_buf())
+}
+
+pub fn prepare_injector(destination: &Path) -> Result<PathBuf> {
+    install_embedded(destination, INJECTOR_BYTES)
 }
 
 /// Check that a file is a native PE32+ image for x86-64. This catches text
@@ -243,19 +239,7 @@ const FLATPAK_HELPER: &str = include_str!("flatpak_helper.sh");
 /// and waits for login before running Proton. The helper is run with
 /// `flatpak run --command=sh`, so it does not need Python or an executable bit.
 pub fn prepare_flatpak_helper(destination: &Path) -> Result<PathBuf> {
-    if let Some(parent) = destination.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("could not create {}", parent.display()))?;
-    }
-    let current = fs::read(destination).ok();
-    if current.as_deref() != Some(FLATPAK_HELPER.as_bytes()) {
-        let temporary = destination.with_extension("sh.tmp");
-        fs::write(&temporary, FLATPAK_HELPER)
-            .with_context(|| format!("could not write {}", temporary.display()))?;
-        fs::rename(&temporary, destination)
-            .with_context(|| format!("could not install {}", destination.display()))?;
-    }
-    Ok(destination.to_path_buf())
+    install_embedded(destination, FLATPAK_HELPER.as_bytes())
 }
 
 pub fn flatpak_helper_path(injector: &Path) -> PathBuf {

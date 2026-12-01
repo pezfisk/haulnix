@@ -262,7 +262,7 @@ mod tests {
 
         assert_same_config(&loaded, &config);
         assert!(
-            !root.join("config.json.tmp").exists(),
+            !root.join(".config.json.tmp").exists(),
             "temporary file was left behind"
         );
         let _ = fs::remove_dir_all(&root);
