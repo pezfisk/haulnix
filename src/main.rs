@@ -4,6 +4,7 @@ mod detect;
 mod launch;
 mod lock;
 mod model;
+mod mods;
 mod runtime;
 mod tmp;
 mod ui;
@@ -263,6 +264,15 @@ fn check(game: Option<Game>) -> Result<()> {
         "STEAM_COMPAT_DATA_PATH: {}",
         launch::prefix_parent(&prefix).display()
     );
+
+    let location = mods::resolve(&config, game, &prefix, install_path);
+    println!("Game mod directory: {}", location.mod_dir.display());
+    if let Some(version) = &location.game_version {
+        println!("Game version (game.log.txt): {version}");
+    }
+    if !location.available() {
+        println!("  (the prefix has not been created yet; run the game once through Steam)");
+    }
 
     Ok(())
 }

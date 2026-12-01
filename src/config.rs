@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -57,6 +56,11 @@ pub struct Config {
     pub proton_path: Option<PathBuf>,
     pub prefix_path: Option<PathBuf>,
     pub mod_dir: Option<PathBuf>,
+    /// Optional overrides for the game's own mod directory (the folder the
+    /// game reads `.scs` packages from), separate from `mod_dir`, which holds
+    /// the downloaded TruckersMP client.
+    pub ets2_mod_dir: Option<PathBuf>,
+    pub ats_mod_dir: Option<PathBuf>,
     pub rendering: Rendering,
     pub extra_args: String,
     pub enable_overlay: bool,
@@ -71,6 +75,8 @@ impl Default for Config {
             proton_path: None,
             prefix_path: None,
             mod_dir: None,
+            ets2_mod_dir: None,
+            ats_mod_dir: None,
             rendering: Rendering::Dx11,
             extra_args: String::new(),
             enable_overlay: false,
@@ -105,45 +111,8 @@ impl Config {
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty());
-        if let Some(parent) = parent {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("could not create {}", parent.display()))?;
-        }
         let text = serde_json::to_string_pretty(self)?;
-        let temporary = path.with_extension("json.tmp");
-
-        // Write and flush the new contents before replacing the old file so a
-        // crash cannot leave a truncated or partially written configuration.
-        let written = (|| -> Result<()> {
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(&temporary)
-                .with_context(|| format!("could not create {}", temporary.display()))?;
-            file.write_all(text.as_bytes())
-                .with_context(|| format!("could not write {}", temporary.display()))?;
-            file.sync_all()
-                .with_context(|| format!("could not flush {}", temporary.display()))?;
-            Ok(())
-        })();
-        if let Err(error) = written {
-            let _ = fs::remove_file(&temporary);
-            return Err(error);
-        }
-
-        fs::rename(&temporary, path)
-            .with_context(|| format!("could not replace {}", path.display()))?;
-
-        // Renaming is only durable once the directory entry itself is flushed.
-        if let Some(parent) = parent {
-            sync_directory(parent)
-                .with_context(|| format!("could not flush the directory {}", parent.display()))?;
-        }
-        Ok(())
+        crate::util::write_atomic(path, text.as_bytes())
     }
 
     pub fn game_path(&self, game: Game) -> Option<&Path> {
@@ -164,6 +133,22 @@ impl Config {
         self.mod_dir
             .clone()
             .unwrap_or_else(|| paths.mod_dir.clone())
+    }
+
+    /// A configured override for the game's own `mod` folder, if any.
+    pub fn game_mods_dir(&self, game: Game) -> Option<&Path> {
+        match game {
+            Game::Ets2 => self.ets2_mod_dir.as_deref(),
+            Game::Ats => self.ats_mod_dir.as_deref(),
+        }
+    }
+
+    #[allow(dead_code)] // used by the Mods UI, landed in the next commit
+    pub fn set_game_mods_dir(&mut self, game: Game, path: Option<PathBuf>) {
+        match game {
+            Game::Ets2 => self.ets2_mod_dir = path,
+            Game::Ats => self.ats_mod_dir = path,
+        }
     }
 }
 
@@ -213,16 +198,6 @@ fn unique_backup_path(path: &Path) -> PathBuf {
         suffix += 1;
     }
     candidate
-}
-
-#[cfg(unix)]
-fn sync_directory(path: &Path) -> std::io::Result<()> {
-    fs::File::open(path)?.sync_all()
-}
-
-#[cfg(not(unix))]
-fn sync_directory(_path: &Path) -> std::io::Result<()> {
-    Ok(())
 }
 
 #[cfg(test)]
@@ -276,6 +251,8 @@ mod tests {
             proton_path: Some(root.join("proton")),
             prefix_path: Some(root.join("prefix")),
             mod_dir: Some(root.join("mods")),
+            ets2_mod_dir: Some(root.join("ets2-mods")),
+            ats_mod_dir: Some(root.join("ats-mods")),
             rendering: Rendering::Gl,
             extra_args: "-some-extra-args".to_string(),
             enable_overlay: true,

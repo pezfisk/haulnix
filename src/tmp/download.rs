@@ -26,6 +26,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use md5::{Digest, Md5};
 
+use crate::util::hex_digest;
+
 use super::{
     MAX_DOWNLOAD_BYTES, RemoteFile, USER_AGENT, byte_fraction, content_length, download_agent,
     download_bases,
@@ -194,20 +196,7 @@ fn encode_url_path(path: &str) -> String {
 }
 
 pub fn hash_file(path: &Path) -> Result<String> {
-    let mut file =
-        File::open(path).with_context(|| format!("could not open {}", path.display()))?;
-    let mut hasher = Md5::new();
-    let mut buffer = vec![0u8; COPY_BUFFER_BYTES];
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .with_context(|| format!("could not read {}", path.display()))?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(hex_digest(hasher.finalize()))
+    crate::util::hash_file::<Md5>(path).map(|(hash, _, _)| hash)
 }
 
 pub const D3DCOMPILER_MD5: &str = "b2cc65e1930e75f563078c6a20221b37";
@@ -245,15 +234,6 @@ pub fn fetch_d3dcompiler(cache_dir: &Path) -> Result<PathBuf> {
         format!("could not download the native Direct3D shader compiler from {url}")
     })?;
     Ok(path)
-}
-
-fn hex_digest(digest: impl AsRef<[u8]>) -> String {
-    let mut text = String::with_capacity(digest.as_ref().len() * 2);
-    for byte in digest.as_ref() {
-        use std::fmt::Write as _;
-        let _ = write!(text, "{byte:02x}");
-    }
-    text
 }
 
 #[cfg(test)]
