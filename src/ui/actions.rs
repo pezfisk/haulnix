@@ -461,7 +461,12 @@ impl AppUi {
     /// stdio and without blocking the UI while the helper runs.
     fn open_with_xdg(&self, target: std::ffi::OsString, label: String) {
         let paths = self.shared.paths.clone();
+        let tx = self.tx.clone();
         thread::spawn(move || {
+            let report = |message: String| {
+                util::log_line(&paths, &message);
+                let _ = tx.send(Event::Log(message));
+            };
             let child = Command::new("xdg-open")
                 .arg(&target)
                 .stdin(Stdio::null())
@@ -471,24 +476,16 @@ impl AppUi {
             let mut child = match child {
                 Ok(child) => child,
                 Err(error) => {
-                    util::log_line(&paths, &format!("Opening {label}: {error}"));
+                    report(format!("Opening {label}: {error}"));
                     return;
                 }
             };
             match child.wait() {
                 Ok(status) if status.success() => {}
-                Ok(status) => {
-                    util::log_line(
-                        &paths,
-                        &format!("Opening {label}: xdg-open exited with {status}"),
-                    );
-                }
-                Err(error) => {
-                    util::log_line(
-                        &paths,
-                        &format!("Opening {label}: could not wait for xdg-open: {error}"),
-                    );
-                }
+                Ok(status) => report(format!("Opening {label}: xdg-open exited with {status}")),
+                Err(error) => report(format!(
+                    "Opening {label}: could not wait for xdg-open: {error}"
+                )),
             }
         });
     }
