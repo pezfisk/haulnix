@@ -281,7 +281,9 @@ mod tests {
         };
         assert_eq!(file_state(temp.path(), &wrong, true), FileState::Modified);
 
-        fs::write(&path, b"changed").unwrap();
+        // Change the length too: some CI filesystems only expose whole-second
+        // mtimes, so a same-size rewrite can look unchanged to the fast path.
+        fs::write(&path, b"changed!").unwrap();
         assert_eq!(file_state(temp.path(), &file, false), FileState::Modified);
         fs::remove_file(&path).unwrap();
         assert_eq!(file_state(temp.path(), &file, false), FileState::Missing);
