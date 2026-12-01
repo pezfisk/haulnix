@@ -108,7 +108,7 @@ sudo apt-get install build-essential pkg-config patchelf mingw-w64 \
   libfontconfig1-dev libfreetype6-dev libgl1-mesa-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev \
   libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev \
-  librsvg2-bin libfuse2
+  librsvg2-bin libfuse2 squashfs-tools
 ./scripts/build-appimage.sh
 ```
 
@@ -126,11 +126,27 @@ AppImage output plugin) into `.appimage-tools/` and verifies its SHA-256. Set
 `LINUXDEPLOY=/path/to/linuxdeploy` to use an existing copy, or override both
 `LINUXDEPLOY_URL` and `LINUXDEPLOY_SHA256` when updating the pin. On NixOS it
 runs that builder through `appimage-run`; on other systems it uses
-`APPIMAGE_EXTRACT_AND_RUN=1` when FUSE is unavailable.
+`APPIMAGE_EXTRACT_AND_RUN=1` when FUSE is unavailable. Where an AppImage cannot
+be executed at all (for example inside a container), linuxdeploy is unpacked
+with `unsquashfs` and run from the extracted copy instead.
+
+To build the portable AppImage in a Podman container on any distribution, using
+the same Ubuntu 22.04 base as the workflow:
+
+```bash
+./scripts/build-appimage-podman.sh
+# --rebuild-image refreshes the cached builder image
+```
+
+The script builds a `truckersmp-appimage-builder:22.04` image with the build
+dependencies and a Rust toolchain, then runs `scripts/build-appimage.sh` in it.
+Cargo's registry and target directory are kept in Podman volumes, so only the
+checkout is shared with the host; the result is still
+`dist/TruckersMP-Linux-x86_64.AppImage`.
 
 The result is `dist/TruckersMP-Linux-x86_64.AppImage`. A Nix-built AppImage
 contains Nix link paths and is intended for local testing on NixOS; the Ubuntu
-workflow produces the portable artifact.
+workflow and the Podman build produce the portable artifact.
 
 The Ubuntu 22.04 build links against glibc 2.35, so the portable artifact runs
 on Ubuntu 22.04+, Debian 12+, Fedora 36+ and similar distributions. For older

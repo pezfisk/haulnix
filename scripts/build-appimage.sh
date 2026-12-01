@@ -87,6 +87,37 @@ if [ ! -x "$LINUXDEPLOY" ]; then
     exit 1
 fi
 
+# Some environments cannot execute an AppImage at all: a container whose host
+# registers AppImages in binfmt_misc with an interpreter path that is missing
+# inside the container fails to exec them, as does a system without FUSE when
+# APPIMAGE_EXTRACT_AND_RUN does not help. Unpack the AppImage instead and use
+# the copies of linuxdeploy and its plugins inside it.
+if ! "$LINUXDEPLOY" --version >/dev/null 2>&1; then
+    EXTRACTED="$TOOLS/linuxdeploy-extracted"
+    if [ ! -x "$EXTRACTED/usr/bin/linuxdeploy" ]; then
+        echo "$LINUXDEPLOY cannot be executed here; extracting it…" >&2
+        need unsquashfs "install squashfs-tools, or set LINUXDEPLOY to an extracted linuxdeploy"
+        rm -rf "$EXTRACTED"
+        # The squashfs image is appended after the runtime at an arbitrary
+        # offset; probe every squashfs magic until one has a valid superblock.
+        OFFSET=""
+        while read -r candidate; do
+            if unsquashfs -s -o "$candidate" "$LINUXDEPLOY" >/dev/null 2>&1; then
+                OFFSET="$candidate"
+                break
+            fi
+        done < <(grep -abo -m 64 'hsqs' "$LINUXDEPLOY" | cut -d: -f1)
+        if [ -z "$OFFSET" ]; then
+            echo "error: no squashfs image found in $LINUXDEPLOY" >&2
+            exit 1
+        fi
+        unsquashfs -q -o "$OFFSET" -d "$EXTRACTED" "$LINUXDEPLOY" >/dev/null
+    fi
+    LINUXDEPLOY="$EXTRACTED/usr/bin/linuxdeploy"
+    PATH="$EXTRACTED/usr/bin:$PATH"
+    export PATH
+fi
+
 if [ ! -f assets/truckersmp-linux.png ]; then
     need rsvg-convert "install librsvg2-bin (or provide assets/truckersmp-linux.png)"
     rsvg-convert -w 256 -h 256 assets/icon.svg -o assets/truckersmp-linux.png
