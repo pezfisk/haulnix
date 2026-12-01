@@ -4,12 +4,13 @@
 import "../assets/fonts/InterVariable.ttf";
 import "../assets/fonts/JetBrainsMonoNerdFontMono-Regular.ttf";
 import { Theme } from "theme.slint";
-import { AppPage, GameKind, ServerFilter, ServerInfo, ProtonInfo } from "types.slint";
+import { AppPage, GameKind, ServerFilter, ServerInfo, ProtonInfo, ModInfo } from "types.slint";
 import { NavItem, Segment } from "widgets.slint";
 import { HomePage } from "pages/home.slint";
 import { ServersPage } from "pages/servers.slint";
 import { SettingsPage } from "pages/settings.slint";
 import { LogsPage } from "pages/logs.slint";
+import { ModsPage } from "pages/mods.slint";
 
 export component AppWindow inherits Window {
     title: "TruckersMP Launcher - Linux";
@@ -66,10 +67,19 @@ export component AppWindow inherits Window {
     in property <bool> game-path-is-auto: false;
     in-out property <string> settings-prefix: "";
     in-out property <string> settings-mod-dir: "";
+    in-out property <string> settings-game-mod-dir: "";
     in-out property <string> settings-extra-args: "";
     in property <string> effective-mod-dir: "";
+    in property <string> effective-game-mod-dir: "";
     in property <string> data-dir: "";
     in property <string> log-path: "";
+
+    // Game mods page.
+    in property <[ModInfo]> mods: [];
+    in property <string> mod-dir: "";
+    in-out property <string> mod-install-path: "";
+    in property <string> mod-status: "";
+    in property <string> mod-notice: "";
 
     callback primary-clicked();
     callback check-clicked();
@@ -86,6 +96,11 @@ export component AppWindow inherits Window {
     callback reset-paths();
     callback clear-log();
     callback open-url(string);
+    callback mods-install();
+    callback mods-browse();
+    callback mods-uninstall(string);
+    callback mods-reveal();
+    callback mods-refresh();
 
     HorizontalLayout {
         // ---------------------------------------------------------------- rail
@@ -142,6 +157,12 @@ export component AppWindow inherits Window {
                     label: "Servers";
                     active: root.page == AppPage.servers;
                     clicked => { root.page-selected(AppPage.servers); }
+                }
+                NavItem {
+                    glyph: "▦";
+                    label: "Mods";
+                    active: root.page == AppPage.mods;
+                    clicked => { root.page-selected(AppPage.mods); }
                 }
                 NavItem {
                     glyph: "⚙";
@@ -230,6 +251,24 @@ export component AppWindow inherits Window {
                     servers-refresh => { root.servers-refresh(); }
                 }
 
+                if root.page == AppPage.mods : ModsPage {
+                    vertical-stretch: 1;
+                    mods: root.mods;
+                    mod-dir: root.mod-dir;
+                    install-path <=> root.mod-install-path;
+                    status: root.mod-status;
+                    notice: root.mod-notice;
+                    busy: root.busy;
+                    running: root.running;
+                    progress: root.progress;
+
+                    install-requested => { root.mods-install(); }
+                    browse-requested => { root.mods-browse(); }
+                    uninstall-requested(id) => { root.mods-uninstall(id); }
+                    reveal-requested => { root.mods-reveal(); }
+                    refresh-requested => { root.mods-refresh(); }
+                }
+
                 if root.page == AppPage.settings : SettingsPage {
                     vertical-stretch: 1;
                     game-name: root.game-name;
@@ -241,9 +280,11 @@ export component AppWindow inherits Window {
                     game-path-is-auto: root.game-path-is-auto;
                     settings-prefix <=> root.settings-prefix;
                     settings-mod-dir <=> root.settings-mod-dir;
+                    settings-game-mod-dir <=> root.settings-game-mod-dir;
                     settings-extra-args <=> root.settings-extra-args;
                     effective-prefix: root.effective-prefix;
                     effective-mod-dir: root.effective-mod-dir;
+                    effective-game-mod-dir: root.effective-game-mod-dir;
                     data-dir: root.data-dir;
                     log-path: root.log-path;
 

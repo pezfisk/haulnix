@@ -4,9 +4,6 @@
 //! TruckersMP client. Game mods live in the game's own `mod` directory inside
 //! the Proton prefix, not in the launcher's client directory.
 
-// The engine commit lands before the Mods page; the UI commit removes this.
-#![allow(dead_code)]
-
 pub mod archive;
 pub mod dirs;
 pub mod manifest;
@@ -22,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
 
-pub use dirs::resolve;
+pub use dirs::{Location, resolve};
 pub use manifest::{InstalledFile, InstalledPackage, ModSource};
 
 /// Progress reported while inspecting, extracting or installing a package.

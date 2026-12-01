@@ -22,6 +22,8 @@ selection happen inside the game, exactly as with the official Windows launcher.
 - Bundled Windows injector, built from source, so no Windows launcher is
   needed
 - Live TruckersMP server status from the public API
+- Install and manage regular ETS2/ATS mods (`.scs`, `.zip`, and `.7z`/multi-part
+  `.7z.001` packs) from the **Mods** page, with metadata and version warnings
 - One-click **Install & Play**, per-game settings, activity log, and a headless
   CLI for troubleshooting
 - Sensible Linux defaults: Direct3D 11 with Microsoft's native shader compiler
@@ -182,11 +184,41 @@ truckersmp-linux --version
 | Client files | `~/.local/share/truckersmp-linux/TruckersMP` |
 | Injector | `~/.local/share/truckersmp-linux/bin/truckersmp-inject.exe` |
 | Launcher log | `~/.local/share/truckersmp-linux/logs/launcher.log` |
+| Game mods | `<prefix>/pfx/drive_c/users/<user>/Documents/<game>/mod` |
+| Installed-mod manifest | `<game mod folder>/.truckersmp-linux-mods.json` |
 
-The mod directory can be changed in the settings. By default the game's own
-Steam Proton prefix (`steamapps/compatdata/<appid>`) is used, so your existing
-profile, graphics settings and controls are kept. If that prefix does not
-exist, a dedicated prefix is created under the data directory.
+The **Client directory** setting changes where the downloaded TruckersMP
+client is stored. The **Game mod directory** setting is separate and controls
+where regular ETS2/ATS `.scs` mods are installed; leave it empty to use the
+game's Proton prefix. By default the game's own Steam Proton prefix
+(`steamapps/compatdata/<appid>`) is used, so your existing profile, graphics
+settings and controls are kept. If that prefix does not exist, a dedicated
+prefix is created under the data directory.
+
+### Game mods
+
+The **Mods** page installs regular game mods; it does not modify the
+TruckersMP client.
+
+- Accepts a single `.scs` package, a `.zip` pack, or a `.7z` pack. For a
+  multi-part ProMods download, select the `.7z.001` file: the launcher joins the
+  numbered parts and then inspects the archive.
+- Reads `manifest.sii` metadata when present and compares the declared
+  `compatible_versions` with the game version from `game.log.txt`. A mismatch is
+  a warning, not a block.
+- Tracks installed files in `.truckersmp-linux-mods.json`. Uninstall removes
+  only files the launcher installed; it refuses to remove files that were
+  modified after installation, so a user-edited package is not deleted by
+  accident.
+- Enabling and disabling a mod is per profile in the in-game mod manager, not in
+  this launcher.
+- The **Browse…** button uses a native file dialog through the XDG desktop
+  portal. The path field works without a portal.
+
+TruckersMP only loads approved content: ProMods Europe on the ProMods servers
+(exact supported version) and optionally ProMods Canada on ATS. Other mods and
+local `/home` accessories are ignored or auto-kicked; check the official rules.
+The launcher neither downloads nor mirrors ProMods.
 
 ### Flatpak Steam
 

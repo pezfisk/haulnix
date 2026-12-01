@@ -6,10 +6,13 @@ use std::sync::atomic::Ordering;
 use crate::config::{AppPaths, Config};
 use crate::detect;
 use crate::model::Game;
+use crate::mods;
 use crate::tmp;
 use crate::util;
 
 use super::*;
+
+pub(super) const PREFIX_MISSING_NOTICE: &str = "The Proton prefix does not exist yet. Run the game once through Steam, or set a game mod directory in Settings.";
 
 /// The game installation to show: a configured path wins over detection.
 fn detected_install(
@@ -130,6 +133,7 @@ impl AppUi {
         self.refresh_mod_state_ui();
         self.apply_proton_rows(&detection, proton_index);
         self.apply_local_settings(&config, game, install.as_ref(), &mod_dir);
+        self.apply_mods(&config, game, install.as_ref(), &prefix);
         self.apply_remote_info(game);
 
         self.detection.replace(detection);
@@ -263,10 +267,90 @@ impl AppUi {
         );
         self.ui
             .set_effective_mod_dir(mod_dir.to_string_lossy().to_string().into());
+        self.ui.set_settings_game_mod_dir(
+            config
+                .game_mods_dir(game)
+                .map(|path| path.to_string_lossy().to_string())
+                .unwrap_or_default()
+                .into(),
+        );
         self.ui
             .set_settings_extra_args(config.extra_args.clone().into());
         self.ui.set_rendering_index(config.rendering.index());
         self.ui.set_overlay_enabled(config.enable_overlay);
+    }
+
+    /// Resolve the game mod folder from the same detection data the rest of
+    /// the window uses. Used by the install/uninstall actions.
+    pub(super) fn mods_location(&self) -> mods::Location {
+        let detection = self.detection.borrow();
+        let config = self.config();
+        let game = config.game;
+        let install = detected_install(&config, &detection, game);
+        let prefix = effective_prefix(
+            &config,
+            &detection,
+            install.as_ref(),
+            game,
+            &self.shared.paths,
+        );
+        mods::resolve(
+            &config,
+            game,
+            &prefix,
+            install.as_ref().map(|install| install.path.as_path()),
+        )
+    }
+
+    /// Fill the Mods page from the installed manifest.
+    fn apply_mods(
+        &self,
+        config: &Config,
+        game: Game,
+        install: Option<&detect::GameInstall>,
+        prefix: &Path,
+    ) {
+        let location = mods::resolve(
+            config,
+            game,
+            prefix,
+            install.map(|install| install.path.as_path()),
+        );
+        let rows: Vec<ModInfo> = mods::list(&location.mod_dir, location.game_version.as_deref())
+            .into_iter()
+            .map(|row| {
+                let (tone, detail) = mod_row(&row);
+                ModInfo {
+                    id: row.id.into(),
+                    title: row.title.into(),
+                    version: if row.version.trim().is_empty() {
+                        "unknown".into()
+                    } else {
+                        row.version.into()
+                    },
+                    author: if row.author.trim().is_empty() {
+                        "Unknown author".into()
+                    } else {
+                        row.author.into()
+                    },
+                    detail: detail.into(),
+                    files: i32::try_from(row.file_count).unwrap_or(i32::MAX),
+                    tone,
+                }
+            })
+            .collect();
+        self.ui
+            .set_mods(ModelRc::from(Rc::new(VecModel::from(rows))));
+        self.ui
+            .set_mod_dir(location.mod_dir.to_string_lossy().to_string().into());
+        self.ui
+            .set_effective_game_mod_dir(location.mod_dir.to_string_lossy().to_string().into());
+        if !location.available() {
+            self.ui.set_mod_notice(PREFIX_MISSING_NOTICE.into());
+        } else if self.ui.get_mod_notice().as_str() == PREFIX_MISSING_NOTICE {
+            // The prefix appeared after the warning was shown.
+            self.ui.set_mod_notice("".into());
+        }
     }
 
     /// Show the cached remote client version (the fetch itself is async).
@@ -461,4 +545,36 @@ impl AppUi {
         self.ui.set_mod_up_to_date(state == ModState::UpToDate);
         self.ui.set_mod_checking(state == ModState::Checking);
     }
+}
+
+/// Tone and one-line status for an installed mod row.
+fn mod_row(row: &mods::ModSummary) -> (ModTone, String) {
+    let mut parts = Vec::new();
+    if row.missing > 0 {
+        parts.push(format!("{} missing file(s)", row.missing));
+    }
+    if row.modified > 0 {
+        parts.push(format!("{} modified file(s)", row.modified));
+    }
+    match row.compatible {
+        Some(true) => parts.push("compatible".to_string()),
+        Some(false) => parts.push("game version mismatch".to_string()),
+        None => {}
+    }
+    if parts.is_empty() {
+        parts.push(if row.source.trim().is_empty() {
+            "installed".to_string()
+        } else {
+            row.source.clone()
+        });
+    }
+
+    let tone = if row.missing > 0 {
+        ModTone::Danger
+    } else if row.modified > 0 || row.compatible == Some(false) {
+        ModTone::Warning
+    } else {
+        ModTone::Ok
+    };
+    (tone, parts.join(" · "))
 }

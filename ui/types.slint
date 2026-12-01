@@ -5,6 +5,7 @@ export enum AppPage {
     servers,
     settings,
     logs,
+    mods,
 }
 
 export enum ServerFilter {
@@ -36,4 +37,21 @@ export struct ProtonInfo {
     name: string,
     detail: string,
     recommended: bool,
+}
+
+export enum ModTone {
+    ok,
+    warning,
+    danger,
+}
+
+// One installed game mod shown on the Mods page.
+export struct ModInfo {
+    id: string,
+    title: string,
+    version: string,
+    author: string,
+    detail: string,
+    files: int,
+    tone: ModTone,
 }

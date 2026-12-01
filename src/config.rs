@@ -143,7 +143,6 @@ impl Config {
         }
     }
 
-    #[allow(dead_code)] // used by the Mods UI, landed in the next commit
     pub fn set_game_mods_dir(&mut self, game: Game, path: Option<PathBuf>) {
         match game {
             Game::Ets2 => self.ets2_mod_dir = path,
