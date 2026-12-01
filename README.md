@@ -353,16 +353,17 @@ src/
   launch.rs    Proton command, injector, Flatpak helper, wineserver handling
   flatpak_helper.sh  POSIX shell login/launch helper for the Steam Flatpak
   lock.rs      inter-process lock for mutating actions
-  util.rs      logging and formatting helpers
+  util.rs      logging, atomic writes, hashing and path helpers
   tmp/         TruckersMP API, manifest cache and MD5 downloads
+  mods/        game-mod directory, archive, manifest and install engine
   ui/          Slint UI bridge, actions, events, state and workers
 assets/fonts/  bundled Inter and JetBrains Mono fonts and their licenses
 ui/
   app.slint    window shell, rail, game switch and page routing
   theme.slint  shared colour tokens
-  types.slint  ServerInfo and ProtonInfo structures
-  widgets.slint  buttons, panels, status rows, server rows and toggles
-  pages/       home, servers, settings and log pages
+  types.slint  server, Proton and installed-mod structures
+  widgets.slint  buttons, fields, panels, status rows, server rows and toggles
+  pages/       home, servers, mods, settings and log pages
 injector/      tiny Windows DLL injector (C, MinGW)
 ```
 
