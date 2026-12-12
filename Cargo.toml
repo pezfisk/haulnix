@@ -5,6 +5,10 @@ edition = "2024"
 rust-version = "1.95"
 description = "A native Linux launcher for TruckersMP (Euro Truck Simulator 2 / American Truck Simulator)"
 license = "MIT"
+repository = "https://github.com/pezfisk/haulnix"
+keywords = ["truckersmp", "ets2", "proton", "launcher", "slint"]
+categories = ["games", "gui"]
+publish = false
 build = "build.rs"
 
 [dependencies]
