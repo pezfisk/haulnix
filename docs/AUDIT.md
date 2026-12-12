@@ -1,6 +1,10 @@
-# Repository audit — open issues
+# Engineering audit, 2026-11-25
 
-Audit of `truckersmp-linux` at commit `2e8c25b` (2026-11-25).
+This is a point-in-time engineering audit of `truckersmp-linux` at commit
+`2e8c25b` (2026-11-25). It is a historical record of findings from that review,
+not the project's issue tracker. The internal identifiers such as `P1-01` are
+kept for traceability and are not live issue numbers. Current bugs and feature
+requests belong in the GitHub issue tracker.
 
 Baseline verification at audit time:
 
@@ -58,8 +62,8 @@ remaining code-level findings:
 | P3-09 | Fixed | duplicate reset button removed |
 | P3-10 | Reviewed | notable casts, stack buffers, long functions and duplicate match arms fixed; ~62 pedantic doc/style findings remain and pedantic lints are not enabled |
 | P3-11 | Improved | 7 → 34 unit tests (config, lock, manifest, network limits/encoding, Flatpak helper, UI sequencing/mappings); no live GUI/Flatpak integration tests |
-| P3-12 | Fixed | duplicate AppImage workflow removed |
-| P3-13 | Fixed | Nix source filter |
+| P3-12 | Stale | duplicate AppImage workflow has been removed |
+| P3-13 | Stale | `flake.nix` source filter now excludes `dist`, `AppDir` and `.appimage-*` |
 
 ### Remaining verification on a real system
 
@@ -485,15 +489,22 @@ Only seven unit tests exist. There are no tests for:
 - Flatpak helper login detection
 - UI or injector smoke tests
 
-### P3-12 — Duplicate AppImage workflow
+### P3-12: Duplicate AppImage workflow (stale)
+
+**Status: stale.** The duplicate `.github/workflows/appimage.yml` workflow has
+been removed. Only the `build-appimage` job in
+`.github/workflows/build.yml` remains. The original finding is kept for
+traceability:
 
 `.github/workflows/appimage.yml` and the `build-appimage` job in
 `.github/workflows/build.yml` build the same artifact. Consolidate to avoid
 drift and duplicate CI cost.
 
-### P3-13 — Nix source filter includes build leftovers
+### P3-13: Nix source filter includes build leftovers (stale)
 
-**Where:** `flake.nix` `cleanSourceWith`
+**Status: stale.** The `cleanSourceWith` filter in `flake.nix` now excludes
+`dist`, `AppDir`, and `.appimage-*` in addition to `target`, `result`, `.git`,
+and `.direnv`. The original finding is kept for traceability:
 
 The filter excludes `target`, `result`, `.git` and `.direnv` but not `dist`,
 `AppDir`, `.appimage-*`. Add those exclusions to keep the Nix store closure
