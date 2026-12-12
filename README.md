@@ -1,5 +1,8 @@
 # TruckersMP Linux Launcher
 
+[![CI](https://github.com/pezfisk/haulnix/actions/workflows/ci.yml/badge.svg)](https://github.com/pezfisk/haulnix/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A native Rust + [Slint](https://slint.dev) desktop launcher for
 [TruckersMP](https://truckersmp.com), the multiplayer mod for **Euro Truck
 Simulator 2** and **American Truck Simulator**, on Linux.
@@ -371,13 +374,28 @@ The injector builds automatically through `build.rs`. Set `TMP_INJECTOR_EXE` to
 use a prebuilt helper instead (useful for packaging). Set `MINGW_CC` and
 `MINGW_LDFLAGS` for non-standard cross toolchains.
 
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before
+opening a change larger than a bug fix, and before adding a dependency.
+
+- Report bugs with the [bug report form](https://github.com/pezfisk/haulnix/issues/new?template=bug_report.yml).
+- Read [SECURITY.md](SECURITY.md) before reporting a security problem. Security
+  issues must not be filed publicly.
+- Real-system testing is the project's main gap. The GUI, Proton launch, DLL
+  injection, Flatpak Steam sandbox, and packaging paths cannot be exercised in
+  CI, so reports from working systems are especially useful.
+
 ## License
 
-MIT. The injector is based on the technique and code of
-[truckersmp-cli](https://github.com/truckersmp-cli/truckersmp-cli) (MIT); see
-`injector/README.md`.
+The launcher source is licensed under the MIT license. See
+[LICENSE](LICENSE) for the full text, copyright (c) 2026 Marco Rodriguez.
 
-Release packages and the AppImage include `THIRD_PARTY_NOTICES.md`, which lists
-the Rust dependency licenses, the Slint royalty-free license terms, the bundled
-font licenses, and the trust decision for the third-party
-`d3dcompiler_47.dll` mirror.
+The Windows injector is based on the technique and code of
+[truckersmp-cli](https://github.com/truckersmp-cli/truckersmp-cli) (MIT) and the
+original "inject" tool by mewrev. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+is the authoritative attribution for the injector, and also lists the Rust
+dependency licenses, the Slint royalty-free terms, the bundled font licenses,
+and the trust decision for the third-party `d3dcompiler_47.dll` mirror.
+
+Release packages and the AppImage include `THIRD_PARTY_NOTICES.md`.
