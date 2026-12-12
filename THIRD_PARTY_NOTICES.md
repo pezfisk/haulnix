@@ -70,10 +70,19 @@ Unless required by law, SixtyFPS won't be liable for any direct, indirect, incid
 
 ## Windows injector
 
-`injector/inject.c` is compiled into `truckersmp-inject.exe`. The DLL-injection
-technique and portions of the implementation are based on
+This section is the authoritative attribution for the Windows injector. The
+launcher `LICENSE` covers the launcher source alone; it does not replace the
+attribution and licence terms recorded here.
+
+`injector/inject.c` is compiled into `truckersmp-inject.exe` by `build.rs`. The
+DLL-injection technique and portions of the implementation are based on
 [truckersmp-cli](https://github.com/truckersmp-cli/truckersmp-cli), which is
-licensed under the MIT license. See `injector/README.md`.
+licensed under the MIT license. The injection approach follows the original
+["inject" tool by mewrev](https://github.com/mewrev/inject). See
+`injector/README.md` for build details.
+
+Both truckersmp-cli and the original inject tool are distributed under the MIT
+license. Their copyright notices remain with their respective authors.
 
 ## Microsoft Direct3D shader compiler
 
