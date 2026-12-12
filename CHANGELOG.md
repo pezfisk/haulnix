@@ -9,14 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Nothing yet.
 
-## [0.1.0] - not yet tagged
+## [0.1.0] - 2026-12-12
 
-This is the first public release. It has not been tagged yet.
+This is the first public release. The GUI, Proton launch, DLL injection,
+Flatpak Steam support, game mods, and packages were verified on a real system.
 
 ### Added
 
-- Native Slint desktop UI with dashboard, server browser, Mods page, settings,
+- Native Slint desktop UI with a dashboard, server browser, Mods page, settings,
   and a live activity log.
+- Dashboard with a game switch, detected install status, live server status,
+  client install and update, and Install & Play.
+- Server browser with per-game filters for the TruckersMP public server list.
 - Steam library and Proton detection, including native and Flatpak Steam,
   Windows game builds, existing Proton prefixes, and Proton, GE-Proton, and
   CachyOS installations.
@@ -34,15 +38,55 @@ This is the first public release. It has not been tagged yet.
   `manifest.sii` metadata checks, install tracking, and safe uninstall.
 - Live TruckersMP server status from the public API.
 - Headless CLI for checking detected paths, updating the client, launching a
-  game, and printing the resolved Proton command.
-- An inter-process `flock` mutex for mutating actions.
+  game, and printing the resolved Proton command and environment.
 - Packaging for Nix, DEB, RPM, Arch Linux, and AppImage, including the
   third-party notices and bundled font licences.
 
+### Changed
+
+- Native and Flatpak launches now share one game environment, so SteamAPI,
+  overlay, and Wine settings behave the same in both paths.
+- Flatpak Steam is restarted inside the sandbox where Proton runs, using a
+  POSIX `sh` helper and an explicit Steam root.
+- Windows command lines are assembled with correct quoting, and Unix paths are
+  passed to the injector as explicit `Z:\...` paths.
+- Client updates use the manifest cache and archive files that upstream stops
+  publishing under `.truckersmp-linux-obsolete/`.
+- The UI uses typed page, game, and server filter values and rejects stale
+  refresh replies.
+
+### Fixed
+
+- Play is no longer blocked when Flatpak Steam is closed and the launcher can
+  start it.
+- Saving unrelated settings no longer turns an auto-detected game path into a
+  manual override.
+- Client update and launch errors remain visible in the status line.
+- Mod state resets cleanly after the game or client directory changes.
+- Stopping a game keeps the UI busy until the old wineserver has exited.
+- Downloads enforce size limits, encode URL path segments, and handle
+  non-UTF-8 `.part` paths.
+- `xdg-open` is reaped off the UI thread, and `xdg-utils` is declared by every
+  package.
+- The OpenGL path falls back to Slint's software renderer when a GL context
+  cannot be created.
+- Configuration writes are fsynced and invalid configurations are preserved
+  instead of being silently replaced.
+
+### Security
+
+- Every TruckersMP client file is checked against its published MD5 checksum.
+  TLS certificate validation is the transport guarantee.
+- CDN hostnames can fall back to pinned Cloudflare edge addresses, overridable
+  with `TMP_CDN_IPS`.
+- `d3dcompiler_47.dll` is fetched from a pinned third-party mirror commit,
+  verified with MD5, and can be redirected with `TMP_D3DCOMPILER_URL`.
+- An inter-process `flock` serializes mutating actions, and configuration
+  writes are atomic.
+- The launcher never asks for or stores TruckersMP credentials.
+
 ## Known limitations
 
-- The GUI, Proton launch, DLL injection, Flatpak Steam sandbox, and packaging
-  paths are not covered by CI. They must be tested on a real system.
 - TruckersMP client files and `d3dcompiler_47.dll` are verified with MD5 only.
   This is a documented upstream constraint; TLS validation is the transport
   guarantee.

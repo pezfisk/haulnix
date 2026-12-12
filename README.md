@@ -382,9 +382,9 @@ opening a change larger than a bug fix, and before adding a dependency.
 - Report bugs with the [bug report form](https://github.com/pezfisk/haulnix/issues/new?template=bug_report.yml).
 - Read [SECURITY.md](SECURITY.md) before reporting a security problem. Security
   issues must not be filed publicly.
-- Real-system testing is the project's main gap. The GUI, Proton launch, DLL
-  injection, Flatpak Steam sandbox, and packaging paths cannot be exercised in
-  CI, so reports from working systems are especially useful.
+- CI does not cover the GUI, Proton launch, DLL injection, Flatpak Steam
+  sandbox, or packaging. Test those paths on a real system and describe what
+  you tested.
 
 ## License
 
