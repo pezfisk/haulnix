@@ -1,0 +1,159 @@
+name: Bug report
+description: Report a reproducible problem with the launcher
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Do not use this form for security
+        problems; report those privately through the Security tab as described
+        in `SECURITY.md`.
+
+        Attach logs rather than screenshots of logs when possible.
+
+  - type: input
+    id: launcher-version
+    attributes:
+      label: Launcher version
+      description: The output of `truckersmp-linux --version`.
+      placeholder: 0.1.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: check-output
+    attributes:
+      label: Output of `truckersmp-linux --check`
+      description: |
+        Paste the full output. `--check` only inspects the local system and
+        makes no network requests.
+      render: text
+      placeholder: |
+        version: ...
+        steam: ...
+        games: ...
+        proton: ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: steam-type
+    attributes:
+      label: Steam installation
+      options:
+        - Native
+        - Flatpak
+        - Both
+    validations:
+      required: true
+
+  - type: dropdown
+    id: game
+    attributes:
+      label: Game
+      options:
+        - Euro Truck Simulator 2
+        - American Truck Simulator
+        - Both
+    validations:
+      required: true
+
+  - type: dropdown
+    id: renderer
+    attributes:
+      label: Rendering backend
+      options:
+        - Direct3D 11
+        - OpenGL
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-source
+    attributes:
+      label: Install source
+      options:
+        - AppImage
+        - DEB package
+        - RPM package
+        - Arch package
+        - Nix
+        - Built from source
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: distribution
+    attributes:
+      label: Distribution
+      options:
+        - Ubuntu
+        - Debian
+        - Fedora
+        - Arch Linux
+        - NixOS
+        - openSUSE
+        - Linux Mint
+        - Pop!_OS
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: proton-version
+    attributes:
+      label: Proton version
+      options:
+        - Proton 9.0
+        - Proton 8.0
+        - GE-Proton 9
+        - GE-Proton 10
+        - CachyOS Proton
+        - Proton 11 or newer
+        - Other or unknown
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Describe the actual behaviour and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the smallest sequence that reliably triggers the problem.
+      placeholder: |
+        1. Start the launcher with ...
+        2. Select ...
+        3. Press ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: launcher-log
+    attributes:
+      label: Launcher log tail
+      description: |
+        Paste the tail of `~/.local/share/truckersmp-linux/logs/launcher.log`,
+        ideally from the start of the failing action to the end of the file.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: injector-log
+    attributes:
+      label: Injector log (only if injection failed)
+      description: |
+        If the game started without TruckersMP, paste the injector log from
+        inside the Proton prefix at
+        `drive_c/users/steamuser/Temp/truckersmp-linux-injector.log`.
+      render: text
+    validations:
+      required: false

@@ -1,0 +1,66 @@
+name: Feature request
+description: Propose a launcher feature or improvement
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This project is a launcher and installer only. In-game concerns such as
+        login, the server browser, and mod approval are out of scope by design
+        and belong to TruckersMP or SCS Software.
+
+        Open an issue before starting work on a large change or adding a
+        dependency.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: |
+        What problem are you trying to solve? Describe the current behaviour
+        and who it affects.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe the change you would like and how it would behave.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: |
+        Describe other approaches, workarounds, or existing tools you have
+        considered.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - User interface
+        - Steam or Proton detection
+        - Launch or injection
+        - Client installer
+        - Game mods
+        - Flatpak support
+        - Command-line interface
+        - Packaging and installation
+        - Documentation
+        - Other
+    validations:
+      required: true
+
+  - type: markdown
+    attributes:
+      value: |
+        Out of scope for this repository: TruckersMP account login, the
+        in-game server browser, mod approval decisions, and the behaviour of
+        the games themselves.
