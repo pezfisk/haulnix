@@ -1,4 +1,4 @@
-# TruckersMP Linux Launcher
+# Haulnix
 
 [![CI](https://github.com/pezfisk/haulnix/actions/workflows/ci.yml/badge.svg)](https://github.com/pezfisk/haulnix/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -46,7 +46,7 @@ selection happen inside the game, exactly as with the official Windows launcher.
   started outside of Steam.
 - The launcher downloads Microsoft's native 64-bit `d3dcompiler_47.dll`
   (about 4.3 MiB) and verifies its MD5; the TruckersMP overlay needs it. The URL
-  can be overridden with `TMP_D3DCOMPILER_URL`.
+  can be overridden with `HAULNIX_D3DCOMPILER_URL`.
 - `xdg-utils` for the dashboard's **Open** button (`xdg-open`); it is a package
   dependency of the DEB, RPM and Arch builds and is wrapped into the Nix package.
 - `python3` for Proton's launcher script when Proton runs on the host. The
@@ -69,7 +69,7 @@ nix profile install .
 
 # or build the package
 nix build .
-./result/bin/truckersmp-linux
+./result/bin/haulnix
 ```
 
 The flake provides a development shell with Rust, the MinGW cross compiler used
@@ -91,7 +91,7 @@ Build dependencies:
 
 ```bash
 cargo build --release
-./target/release/truckersmp-linux
+./target/release/haulnix
 ```
 
 If the MinGW compiler has a non-standard name or needs extra flags:
@@ -143,13 +143,13 @@ the same Ubuntu 22.04 base as the workflow:
 # --rebuild-image refreshes the cached builder image
 ```
 
-The script builds a `truckersmp-appimage-builder:22.04` image with the build
+The script builds a `haulnix-appimage-builder:22.04` image with the build
 dependencies and a Rust toolchain, then runs `scripts/build-appimage.sh` in it.
 Cargo's registry and target directory are kept in Podman volumes, so only the
 checkout is shared with the host; the result is still
-`dist/TruckersMP-Linux-x86_64.AppImage`.
+`dist/Haulnix-x86_64.AppImage`.
 
-The result is `dist/TruckersMP-Linux-x86_64.AppImage`. A Nix-built AppImage
+The result is `dist/Haulnix-x86_64.AppImage`. A Nix-built AppImage
 contains Nix link paths and is intended for local testing on NixOS; the Ubuntu
 workflow and the Podman build produce the portable artifact.
 
@@ -162,19 +162,19 @@ distributions, build the AppImage in an older base image (for example Ubuntu
 
 ## Usage
 
-Launch `truckersmp-linux` with no arguments for the desktop UI. The first run
+Launch `haulnix` with no arguments for the desktop UI. The first run
 detects Steam and Proton; if anything is missing, the dashboard explains what
 to fix.
 
 ### CLI
 
 ```bash
-truckersmp-linux --check                 # print detected paths, games and Proton versions
-truckersmp-linux --update --game ets2    # install/update the client files only
-truckersmp-linux --launch --game ets2    # update, start Proton, wait for exit
-truckersmp-linux --dry-run --game ets2   # print the resolved Proton command and environment
-truckersmp-linux --game ats              # open the UI for ATS
-truckersmp-linux --version
+haulnix --check                # print detected paths, games and Proton versions
+haulnix --update --game ets2   # install/update the client files only
+haulnix --launch --game ets2   # update, start Proton, wait for exit
+haulnix --dry-run --game ets2  # print the resolved Proton command and environment
+haulnix --game ats             # open the UI for ATS
+haulnix --version
 ```
 
 `--check` is useful for bug reports: it performs no network requests.
@@ -183,12 +183,12 @@ truckersmp-linux --version
 
 | What | Path |
 | --- | --- |
-| Settings | `~/.config/truckersmp-linux/config.json` |
-| Client files | `~/.local/share/truckersmp-linux/TruckersMP` |
-| Injector | `~/.local/share/truckersmp-linux/bin/truckersmp-inject.exe` |
-| Launcher log | `~/.local/share/truckersmp-linux/logs/launcher.log` |
+| Settings | `~/.config/haulnix/config.json` |
+| Client files | `~/.local/share/haulnix/TruckersMP` |
+| Injector | `~/.local/share/haulnix/bin/haulnix-inject.exe` |
+| Launcher log | `~/.local/share/haulnix/logs/launcher.log` |
 | Game mods | `<prefix>/pfx/drive_c/users/<user>/Documents/<game>/mod` |
-| Installed-mod manifest | `<game mod folder>/.truckersmp-linux-mods.json` |
+| Installed-mod manifest | `<game mod folder>/.haulnix-mods.json` |
 
 The **Client directory** setting changes where the downloaded TruckersMP
 client is stored. The **Game mod directory** setting is separate and controls
@@ -209,7 +209,7 @@ TruckersMP client.
 - Reads `manifest.sii` metadata when present and compares the declared
   `compatible_versions` with the game version from `game.log.txt`. A mismatch is
   a warning, not a block.
-- Tracks installed files in `.truckersmp-linux-mods.json`. Uninstall removes
+- Tracks installed files in `.haulnix-mods.json`. Uninstall removes
   only files the launcher installed; it refuses to remove files that were
   modified after installation, so a user-edited package is not deleted by
   accident.
@@ -250,10 +250,10 @@ is configured.
    are downloaded from `download.ets2mp.com` and verified against their MD5.
    A local manifest caches file size and modification time so unchanged files
    are not re-hashed on every start. Files that TruckersMP stops publishing are
-   moved to `.truckersmp-linux-obsolete/` rather than deleted. On networks that
+   moved to `.haulnix-obsolete/` rather than deleted. On networks that
    drop the CDN's Cloudflare address range, the launcher falls back to pinned
    reachable Cloudflare edge addresses for the same hostnames (TLS still
-   validates the `ets2mp.com` certificate); override them with `TMP_CDN_IPS`.
+   validates the `ets2mp.com` certificate); override them with `HAULNIX_CDN_IPS`.
 3. A small Windows helper (`injector/inject.c`, compiled with MinGW) starts the
    game suspended, loads `core_ets2mp.dll` / `core_atsmp.dll` into it, and
    resumes it. This is the same technique used by the official launcher. If the
@@ -284,7 +284,7 @@ Proton will run, waits for Steam to log in, and then starts the game. See
 If the OpenGL renderer cannot create a context, the launcher logs the error and
 restarts itself with Slint's built-in software renderer, so the UI still opens.
 To force the software renderer explicitly, start it with
-`SLINT_BACKEND=winit-software truckersmp-linux`.
+`SLINT_BACKEND=winit-software haulnix`.
 
 **"Could not reach the TruckersMP update server"**
 
@@ -295,7 +295,7 @@ avoids blocking startup on a broken resolver. You can override the addresses
 explicitly with a comma-separated list:
 
 ```bash
-TMP_CDN_IPS=104.26.10.43,172.67.73.225 truckersmp-linux
+HAULNIX_CDN_IPS=104.26.10.43,172.67.73.225 haulnix
 ```
 
 The launcher still validates the `ets2mp.com` TLS certificate; the address is
@@ -316,7 +316,7 @@ plain single-player launch, check the activity log and:
 - OpenGL is available as a fallback, but the current TruckersMP client can fail
   to initialize the game's OpenGL device.
 - Look at the injector log inside the Proton prefix:
-  `drive_c/users/steamuser/Temp/truckersmp-linux-injector.log`.
+  `drive_c/users/steamuser/Temp/haulnix-injector.log`.
 - Check the game's `Documents/ETS2MP/Logs` directory for the TruckersMP client
   log.
 
@@ -370,7 +370,7 @@ ui/
 injector/      tiny Windows DLL injector (C, MinGW)
 ```
 
-The injector builds automatically through `build.rs`. Set `TMP_INJECTOR_EXE` to
+The injector builds automatically through `build.rs`. Set `HAULNIX_INJECTOR_EXE` to
 use a prebuilt helper instead (useful for packaging). Set `MINGW_CC` and
 `MINGW_LDFLAGS` for non-standard cross toolchains.
 

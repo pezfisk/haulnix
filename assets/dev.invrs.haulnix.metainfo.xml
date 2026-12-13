@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 Marco Rodriguez -->
+<component type="desktop-application">
+  <id>dev.invrs.haulnix</id>
+
+  <name>Haulnix</name>
+  <summary>Unofficial TruckersMP launcher for Euro Truck Simulator 2 and American Truck Simulator</summary>
+  <developer id="dev.invrs">
+    <name>Marco Rodriguez</name>
+  </developer>
+
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+
+  <description>
+    <p>
+      Haulnix is a native Linux launcher for TruckersMP, the multiplayer mod for
+      Euro Truck Simulator 2 and American Truck Simulator. TruckersMP has no
+      native Linux client, so the launcher installs the official mod files,
+      starts the Windows game through Proton and injects the TruckersMP core
+      DLL. Account login and server selection happen inside the game.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>Detects native and Flatpak Steam libraries, Proton builds and existing game prefixes</li>
+      <li>Downloads and verifies the official TruckersMP client files</li>
+      <li>Installs and removes regular ETS2 and ATS mods from .scs, .zip and multi-part .7z packages</li>
+      <li>Shows live TruckersMP server status</li>
+      <li>Includes a headless command-line interface for diagnostics</li>
+    </ul>
+    <p>
+      This is an unofficial community project. It is not affiliated with
+      TruckersMP, SCS Software or Valve.
+    </p>
+    <p>
+      Steam, a Proton installation and the Windows build of Euro Truck
+      Simulator 2 or American Truck Simulator are required.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">dev.invrs.haulnix.desktop</launchable>
+
+  <url type="homepage">https://github.com/pezfisk/haulnix</url>
+  <url type="bugtracker">https://github.com/pezfisk/haulnix/issues</url>
+  <url type="vcs-browser">https://github.com/pezfisk/haulnix</url>
+  <url type="contribute">https://github.com/pezfisk/haulnix/blob/main/CONTRIBUTING.md</url>
+
+  <categories>
+    <category>Game</category>
+    <category>Simulation</category>
+  </categories>
+  <keywords>
+    <keyword>truckersmp</keyword>
+    <keyword>ets2</keyword>
+    <keyword>ats</keyword>
+    <keyword>proton</keyword>
+    <keyword>truck</keyword>
+    <keyword>multiplayer</keyword>
+  </keywords>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.2.0" date="2026-12-13">
+      <description>
+        <p>Renamed the project to Haulnix and prepared the launcher for Flatpak.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-12"/>
+  </releases>
+</component>

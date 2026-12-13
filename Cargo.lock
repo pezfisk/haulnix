@@ -1767,6 +1767,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "haulnix"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "dirs",
+ "libc",
+ "md-5",
+ "rfd",
+ "serde",
+ "serde_json",
+ "sevenz-rust2",
+ "sha2",
+ "shell-words",
+ "slint",
+ "slint-build",
+ "ureq",
+ "zip",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4769,26 +4789,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
-]
-
-[[package]]
-name = "truckersmp-linux"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "dirs",
- "libc",
- "md-5",
- "rfd",
- "serde",
- "serde_json",
- "sevenz-rust2",
- "sha2",
- "shell-words",
- "slint",
- "slint-build",
- "ureq",
- "zip",
 ]
 
 [[package]]

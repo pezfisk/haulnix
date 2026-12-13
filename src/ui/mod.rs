@@ -78,7 +78,7 @@ fn server_game_kind(game: &str) -> GameKind {
     }
 }
 
-/// Map the legacy `TRUCKERSMP_LINUX_PAGE` index to a page, keeping the
+/// Map the legacy `HAULNIX_PAGE` index to a page, keeping the
 /// previous clamping behaviour for out-of-range values.
 fn page_from_index(index: i32) -> AppPage {
     match index.clamp(0, 4) {
@@ -90,7 +90,7 @@ fn page_from_index(index: i32) -> AppPage {
     }
 }
 
-/// Map the legacy `TRUCKERSMP_LINUX_FILTER` index to a server filter.
+/// Map the legacy `HAULNIX_FILTER` index to a server filter.
 fn server_filter_from_index(index: i32) -> ServerFilter {
     match index.clamp(0, 2) {
         0 => ServerFilter::All,
@@ -304,10 +304,7 @@ pub fn run(game: Option<Game>) -> Result<()> {
         .set_data_dir(paths.data_dir.to_string_lossy().to_string().into());
     app.ui
         .set_log_path(paths.log_file.to_string_lossy().to_string().into());
-    app.log(format!(
-        "TruckersMP Linux {} starting",
-        env!("CARGO_PKG_VERSION")
-    ));
+    app.log(format!("Haulnix {} starting", env!("CARGO_PKG_VERSION")));
     app.log(format!("Data directory: {}", paths.data_dir.display()));
 
     app.refresh_local();
@@ -315,19 +312,19 @@ pub fn run(game: Option<Game>) -> Result<()> {
     app.start_timer();
     app.start_background_checks();
 
-    if let Ok(page) = std::env::var("TRUCKERSMP_LINUX_PAGE")
+    if let Ok(page) = std::env::var("HAULNIX_PAGE")
         && let Ok(page) = page.parse::<i32>()
     {
         app.ui.set_page(page_from_index(page));
     }
-    if let Ok(filter) = std::env::var("TRUCKERSMP_LINUX_FILTER")
+    if let Ok(filter) = std::env::var("HAULNIX_FILTER")
         && let Ok(filter) = filter.parse::<i32>()
     {
         app.ui.set_server_filter(server_filter_from_index(filter));
     }
 
     #[cfg(debug_assertions)]
-    if std::env::var_os("TRUCKERSMP_LINUX_AUTOPLAY").is_some() {
+    if std::env::var_os("HAULNIX_AUTOPLAY").is_some() {
         app.autoplay_at
             .set(Some(Instant::now() + std::time::Duration::from_secs(3)));
     }

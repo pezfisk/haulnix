@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 env:
-  APP_NAME: TruckersMP-Linux
+  APP_NAME: Haulnix
   CARGO_TERM_COLOR: always
 
 jobs:

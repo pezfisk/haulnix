@@ -18,8 +18,10 @@ use super::download::{download_file, hash_file};
 /// version field) are still read; their entries simply carry no local
 /// metadata and therefore take the normal hashing path.
 const MANIFEST_VERSION: u32 = 3;
-const MANIFEST_FILE: &str = ".truckersmp-linux-manifest.json";
-const OBSOLETE_DIR: &str = ".truckersmp-linux-obsolete";
+const MANIFEST_FILE: &str = ".haulnix-manifest.json";
+/// The manifest name used before the project was renamed in 0.2.0.
+const LEGACY_MANIFEST_FILE: &str = ".truckersmp-linux-manifest.json";
+const OBSOLETE_DIR: &str = ".haulnix-obsolete";
 
 #[derive(Clone, Debug)]
 pub struct SyncEvent {
@@ -34,7 +36,7 @@ pub struct SyncOutcome {
     pub up_to_date: usize,
     pub bytes: u64,
     /// Files recorded by the previous manifest that TruckersMP no longer
-    /// publishes and that were moved into `.truckersmp-linux-obsolete/`.
+    /// publishes and that were moved into `.haulnix-obsolete/`.
     pub archived: usize,
 }
 
@@ -238,17 +240,25 @@ where
 }
 
 fn load_manifest(mod_dir: &Path) -> Option<Manifest> {
-    let text = fs::read_to_string(manifest_path(mod_dir)).ok()?;
-    let manifest: Manifest = serde_json::from_str(&text).ok()?;
-    // A newer schema may mean fields we cannot interpret safely. Treat it as
-    // absent instead of acting on entries we do not understand.
-    (manifest.version <= MANIFEST_VERSION).then_some(manifest)
+    for path in [manifest_path(mod_dir), mod_dir.join(LEGACY_MANIFEST_FILE)] {
+        let Ok(text) = fs::read_to_string(path) else {
+            continue;
+        };
+        let manifest: Manifest = serde_json::from_str(&text).ok()?;
+        // A newer schema may mean fields we cannot interpret safely. Treat it
+        // as absent instead of acting on entries we do not understand.
+        return (manifest.version <= MANIFEST_VERSION).then_some(manifest);
+    }
+    None
 }
 
 fn save_manifest(mod_dir: &Path, manifest: &Manifest) -> Result<()> {
     let text = serde_json::to_string_pretty(manifest)?;
     write_atomic(&manifest_path(mod_dir), text.as_bytes())
-        .with_context(|| "could not save the client manifest")
+        .with_context(|| "could not save the client manifest")?;
+    // The renamed file supersedes the pre-0.2.0 manifest once it is written.
+    let _ = fs::remove_file(mod_dir.join(LEGACY_MANIFEST_FILE));
+    Ok(())
 }
 
 fn manifest_cache(manifest: Option<&Manifest>) -> HashMap<String, CachedFile> {
@@ -553,7 +563,7 @@ mod tests {
         assert_eq!(archived, 1);
         assert!(!stale.exists());
         assert_eq!(
-            fs::read(dir.join(".truckersmp-linux-obsolete/1234/data/stale.adb")).unwrap(),
+            fs::read(dir.join(".haulnix-obsolete/1234/data/stale.adb")).unwrap(),
             b"stale"
         );
         assert!(current.exists(), "remote files must stay in place");

@@ -12,12 +12,12 @@
 # list are applied to a subshell that is replaced by the final Proton process.
 #
 # Protocol (all options must come before the command):
-#   --truckersmp-env KEY=VALUE      add a game-only environment variable
-#   --truckersmp-unset NAME         remove a variable from the game environment
-#   --truckersmp-steam-root PATH    Steam installation root inside the sandbox
+#   --haulnix-env KEY=VALUE      add a game-only environment variable
+#   --haulnix-unset NAME         remove a variable from the game environment
+#   --haulnix-steam-root PATH    Steam installation root inside the sandbox
 #   --                              end of helper options
 #
-# TRUCKERSMP_FLATPAK_LOGIN_TIMEOUT overrides the 150 second login timeout.
+# HAULNIX_FLATPAK_LOGIN_TIMEOUT overrides the 150 second login timeout.
 
 DEFAULT_LOGIN_TIMEOUT=150
 AUTO_LOGIN_GRACE=60
@@ -38,14 +38,14 @@ die() {
 # the helper's own positional parameters.
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --truckersmp-env)
+        --haulnix-env)
             shift
-            [ "$#" -gt 0 ] || die "Missing value for --truckersmp-env"
+            [ "$#" -gt 0 ] || die "Missing value for --haulnix-env"
             spec=$1
             case "$spec" in
                 *=*)
                     ENV_COUNT=$((ENV_COUNT + 1))
-                    eval "TRUCKERSMP_ENV_$ENV_COUNT=\"\$spec\""
+                    eval "HAULNIX_ENV_$ENV_COUNT=\"\$spec\""
                     case "$spec" in
                         SteamAppUser=*)
                             STEAM_APP_USER_PROVIDED=1
@@ -55,19 +55,19 @@ while [ "$#" -gt 0 ]; do
             esac
             shift
             ;;
-        --truckersmp-unset)
+        --haulnix-unset)
             shift
-            [ "$#" -gt 0 ] || die "Missing value for --truckersmp-unset"
+            [ "$#" -gt 0 ] || die "Missing value for --haulnix-unset"
             name=$1
             if [ -n "$name" ]; then
                 UNSET_COUNT=$((UNSET_COUNT + 1))
-                eval "TRUCKERSMP_UNSET_$UNSET_COUNT=\"\$name\""
+                eval "HAULNIX_UNSET_$UNSET_COUNT=\"\$name\""
             fi
             shift
             ;;
-        --truckersmp-steam-root)
+        --haulnix-steam-root)
             shift
-            [ "$#" -gt 0 ] || die "Missing value for --truckersmp-steam-root"
+            [ "$#" -gt 0 ] || die "Missing value for --haulnix-steam-root"
             STEAM_ROOT=$1
             shift
             ;;
@@ -233,7 +233,7 @@ run_game() {
     (
         index=1
         while [ "$index" -le "$UNSET_COUNT" ]; do
-            eval "name=\$TRUCKERSMP_UNSET_$index"
+            eval "name=\$HAULNIX_UNSET_$index"
             if [ -n "$name" ]; then
                 unset "$name" 2>/dev/null || true
             fi
@@ -242,7 +242,7 @@ run_game() {
 
         index=1
         while [ "$index" -le "$ENV_COUNT" ]; do
-            eval "spec=\$TRUCKERSMP_ENV_$index"
+            eval "spec=\$HAULNIX_ENV_$index"
             export "$spec" 2>/dev/null || true
             index=$((index + 1))
         done
@@ -260,7 +260,7 @@ CONNECTION_LOG=$STEAM_ROOT/logs/connection_log.txt
 LOGIN_USERS_BEFORE=$(file_mtime "$LOGIN_USERS")
 STARTED=$(date +%s)
 
-LOGIN_TIMEOUT=${TRUCKERSMP_FLATPAK_LOGIN_TIMEOUT:-$DEFAULT_LOGIN_TIMEOUT}
+LOGIN_TIMEOUT=${HAULNIX_FLATPAK_LOGIN_TIMEOUT:-$DEFAULT_LOGIN_TIMEOUT}
 case "$LOGIN_TIMEOUT" in
     ''|*[!0-9]*)
         LOGIN_TIMEOUT=$DEFAULT_LOGIN_TIMEOUT

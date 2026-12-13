@@ -6,6 +6,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::model::{Game, Rendering};
 
+/// The directory name used under `$XDG_CONFIG_HOME` and `$XDG_DATA_HOME`.
+const APP_DIR: &str = "haulnix";
+/// The directory name used before the project was renamed in 0.2.0. It is only
+/// used to migrate an existing installation once.
+const LEGACY_APP_DIR: &str = "truckersmp-linux";
+
 /// A small XDG-aware set of paths used by the launcher.
 #[derive(Clone, Debug)]
 pub struct AppPaths {
@@ -22,28 +28,67 @@ impl AppPaths {
             dirs::config_dir().context("could not determine the user configuration directory")?;
         let data_root = dirs::data_dir().context("could not determine the user data directory")?;
 
-        let config_dir = config_root.join("truckersmp-linux");
-        let data_dir = std::env::var_os("TRUCKERSMP_LINUX_DATA_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| data_root.join("truckersmp-linux"));
+        let config_dir = config_root.join(APP_DIR);
+        fs::create_dir_all(&config_dir)
+            .with_context(|| format!("could not create {}", config_dir.display()))?;
+
+        let config_file = config_dir.join("config.json");
+        migrate_file(
+            &config_root.join(LEGACY_APP_DIR).join("config.json"),
+            &config_file,
+        );
+
+        let data_dir = match std::env::var_os("HAULNIX_DATA_DIR") {
+            Some(path) => PathBuf::from(path),
+            None => {
+                let data_dir = data_root.join(APP_DIR);
+                migrate_directory(&data_root.join(LEGACY_APP_DIR), &data_dir);
+                data_dir
+            }
+        };
 
         let log_dir = data_dir.join("logs");
-        let mod_dir = std::env::var_os("TRUCKERSMP_LINUX_MOD_DIR")
+        let mod_dir = std::env::var_os("HAULNIX_MOD_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| data_dir.join("TruckersMP"));
 
-        fs::create_dir_all(&config_dir)
-            .with_context(|| format!("could not create {}", config_dir.display()))?;
         fs::create_dir_all(&log_dir)
             .with_context(|| format!("could not create {}", log_dir.display()))?;
 
         Ok(Self {
-            config_file: config_dir.join("config.json"),
+            config_file,
             data_dir: data_dir.clone(),
             mod_dir,
             log_file: log_dir.join("launcher.log"),
-            injector: data_dir.join("bin").join("truckersmp-inject.exe"),
+            injector: data_dir.join("bin").join("haulnix-inject.exe"),
         })
+    }
+}
+
+/// Copy a configuration left behind by a pre-0.2.0 installation. Copying
+/// rather than moving keeps the old version usable if the user goes back.
+fn migrate_file(legacy: &Path, destination: &Path) {
+    if destination.exists() || !legacy.is_file() {
+        return;
+    }
+    if fs::copy(legacy, destination).is_ok() {
+        eprintln!("note: migrated the configuration from {}", legacy.display());
+    }
+}
+
+/// Move a data directory written by a pre-0.2.0 installation. A rename is
+/// cheap even for a multi-gigabyte client directory; if it fails the old
+/// directory is simply left in place and the new one starts empty.
+fn migrate_directory(legacy: &Path, destination: &Path) {
+    if destination.exists() || !legacy.is_dir() {
+        return;
+    }
+    if fs::rename(legacy, destination).is_ok() {
+        eprintln!(
+            "note: moved the data directory from {} to {}",
+            legacy.display(),
+            destination.display()
+        );
     }
 }
 
@@ -201,7 +246,7 @@ fn unique_backup_path(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::Config;
+    use super::{Config, migrate_directory, migrate_file};
     use crate::model::{Game, Rendering};
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -209,7 +254,7 @@ mod tests {
 
     fn test_directory(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!(
-            "truckersmp-config-{name}-{}-{:?}",
+            "haulnix-config-{name}-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
@@ -313,6 +358,76 @@ mod tests {
             2,
             "the new backup should get its own name"
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn migrates_a_legacy_configuration_file() {
+        let root = test_directory("migrate-config");
+        let legacy = root.join("truckersmp-linux").join("config.json");
+        let destination = root.join("haulnix").join("config.json");
+        fs::create_dir_all(legacy.parent().expect("legacy parent")).expect("create legacy dir");
+        fs::create_dir_all(destination.parent().expect("destination parent"))
+            .expect("create destination dir");
+        fs::write(&legacy, "{\"game\":\"ats\"}").expect("write legacy config");
+
+        migrate_file(&legacy, &destination);
+
+        assert_eq!(
+            fs::read_to_string(&destination).expect("read migrated config"),
+            "{\"game\":\"ats\"}"
+        );
+        assert!(legacy.is_file(), "the legacy configuration is kept");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn migrates_a_legacy_data_directory() {
+        let root = test_directory("migrate-data");
+        let legacy = root.join("truckersmp-linux");
+        let destination = root.join("haulnix");
+        fs::create_dir_all(legacy.join("TruckersMP")).expect("create legacy data dir");
+        fs::write(legacy.join("TruckersMP").join("core.dll"), "dll").expect("write legacy file");
+
+        migrate_directory(&legacy, &destination);
+
+        assert!(
+            !legacy.exists(),
+            "the legacy directory is moved, not copied"
+        );
+        assert_eq!(
+            fs::read_to_string(destination.join("TruckersMP").join("core.dll"))
+                .expect("read migrated file"),
+            "dll"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn migration_does_not_replace_existing_destinations() {
+        let root = test_directory("migrate-existing");
+        let legacy_file = root.join("legacy").join("config.json");
+        let destination_file = root.join("config.json");
+        fs::create_dir_all(legacy_file.parent().expect("legacy parent"))
+            .expect("create legacy dir");
+        fs::write(&legacy_file, "old").expect("write legacy config");
+        fs::write(&destination_file, "current").expect("write current config");
+
+        migrate_file(&legacy_file, &destination_file);
+        assert_eq!(
+            fs::read_to_string(&destination_file).expect("read current config"),
+            "current"
+        );
+
+        let legacy_dir = root.join("legacy-data");
+        let destination_dir = root.join("data");
+        fs::create_dir_all(legacy_dir.join("old")).expect("create legacy data dir");
+        fs::create_dir_all(destination_dir.join("current")).expect("create destination data dir");
+
+        migrate_directory(&legacy_dir, &destination_dir);
+
+        assert!(legacy_dir.is_dir(), "the legacy directory is kept");
+        assert!(destination_dir.join("current").is_dir());
         let _ = fs::remove_dir_all(&root);
     }
 }

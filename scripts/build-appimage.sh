@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Build a portable TruckersMP Linux AppImage.
+# Build a portable Haulnix AppImage.
 #
 # For a portable artifact, build on Ubuntu 22.04 (or the GitHub workflow).
 # The Nix dev shell `nix develop .#appimage` provides appimage-run and the other
@@ -10,9 +10,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-BINARY="truckersmp-linux"
-APP_NAME="TruckersMP-Linux"
-VERSION="${VERSION:-0.1.0}"
+BINARY="haulnix"
+APP_NAME="Haulnix"
+VERSION="${VERSION:-0.2.0}"
 DIST="$ROOT/dist"
 TOOLS="$ROOT/.appimage-tools"
 APPDIR="$ROOT/AppDir"
@@ -118,9 +118,9 @@ if ! "$LINUXDEPLOY" --version >/dev/null 2>&1; then
     export PATH
 fi
 
-if [ ! -f assets/truckersmp-linux.png ]; then
-    need rsvg-convert "install librsvg2-bin (or provide assets/truckersmp-linux.png)"
-    rsvg-convert -w 256 -h 256 assets/icon.svg -o assets/truckersmp-linux.png
+if [ ! -f assets/dev.invrs.haulnix.png ]; then
+    need rsvg-convert "install librsvg2-bin (or provide assets/dev.invrs.haulnix.png)"
+    rsvg-convert -w 256 -h 256 assets/dev.invrs.haulnix.svg -o assets/dev.invrs.haulnix.png
 fi
 
 echo "Building $BINARY $VERSION…"
@@ -129,14 +129,16 @@ strip "target/release/$BINARY"
 
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
-cp assets/truckersmp-linux.png \
-    "$APPDIR/usr/share/icons/hicolor/256x256/apps/truckersmp-linux.png"
-cp assets/truckersmp-linux.desktop "$APPDIR/"
-mkdir -p "$APPDIR/usr/share/doc/truckersmp-linux/fonts"
-cp LICENSE THIRD_PARTY_NOTICES.md "$APPDIR/usr/share/doc/truckersmp-linux/"
+cp assets/dev.invrs.haulnix.png \
+    "$APPDIR/usr/share/icons/hicolor/256x256/apps/dev.invrs.haulnix.png"
+cp assets/dev.invrs.haulnix.desktop "$APPDIR/"
+mkdir -p "$APPDIR/usr/share/metainfo"
+cp assets/dev.invrs.haulnix.metainfo.xml "$APPDIR/usr/share/metainfo/"
+mkdir -p "$APPDIR/usr/share/doc/haulnix/fonts"
+cp LICENSE THIRD_PARTY_NOTICES.md "$APPDIR/usr/share/doc/haulnix/"
 cp assets/fonts/OFL-Inter.txt assets/fonts/OFL-JetBrainsMono.txt \
     assets/fonts/LICENSE-NerdFonts.txt \
-    "$APPDIR/usr/share/doc/truckersmp-linux/fonts/"
+    "$APPDIR/usr/share/doc/haulnix/fonts/"
 
 echo "Running linuxdeploy…"
 export LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
@@ -178,8 +180,8 @@ cd "$BUILD"
 "$LINUXDEPLOY" \
     --appdir "$APPDIR" \
     --executable "$ROOT/target/release/$BINARY" \
-    --desktop-file "$ROOT/assets/truckersmp-linux.desktop" \
-    --icon-file "$ROOT/assets/truckersmp-linux.png" \
+    --desktop-file "$ROOT/assets/dev.invrs.haulnix.desktop" \
+    --icon-file "$ROOT/assets/dev.invrs.haulnix.png" \
     "${LIB_ARGS[@]}" \
     --output appimage
 

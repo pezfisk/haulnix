@@ -33,7 +33,7 @@ fn run() -> Result<()> {
             Ok(())
         }
         Action::Version => {
-            println!("truckersmp-linux {}", env!("CARGO_PKG_VERSION"));
+            println!("haulnix {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         Action::Ui => {
@@ -102,7 +102,7 @@ fn check(game: Option<Game>) -> Result<()> {
     let game = config.game;
     let install = selected_install(&config, &detection, game);
 
-    println!("TruckersMP Linux {}", env!("CARGO_PKG_VERSION"));
+    println!("Haulnix {}", env!("CARGO_PKG_VERSION"));
     println!("Data directory: {}", paths.data_dir.display());
     println!("Configuration: {}", paths.config_file.display());
     println!("Selected game: {}", game.display_name());
@@ -307,7 +307,7 @@ fn update(paths: &AppPaths, config: &Config) -> Result<()> {
         util::human_bytes(outcome.bytes),
         if outcome.archived > 0 {
             format!(
-                ", {} obsolete file(s) archived under .truckersmp-linux-obsolete/",
+                ", {} obsolete file(s) archived under .haulnix-obsolete/",
                 outcome.archived
             )
         } else {

@@ -9,7 +9,7 @@ use crate::detect::{self, Proton};
 use crate::model::{Game, Rendering};
 use crate::tmp;
 
-const INJECTOR_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/truckersmp-inject.exe"));
+const INJECTOR_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/haulnix-inject.exe"));
 
 #[derive(Clone, Debug)]
 pub struct LaunchOptions {
@@ -83,7 +83,7 @@ pub fn launch_environment(options: &LaunchOptions) -> LaunchEnvironment {
         ("WINEDLLOVERRIDES".to_string(), winedll_overrides()),
         // Fatal injector errors must not open a modal message box when the
         // launcher runs without an interactive desktop.
-        ("TRUCKERSMP_INJECTOR_QUIET".to_string(), "1".to_string()),
+        ("HAULNIX_INJECTOR_QUIET".to_string(), "1".to_string()),
     ];
 
     if let Some(user) = detect::active_steam_user(&options.steam_root) {
@@ -246,7 +246,7 @@ pub fn flatpak_helper_path(injector: &Path) -> PathBuf {
     injector
         .parent()
         .unwrap_or_else(|| Path::new("."))
-        .join("truckersmp-flatpak-helper.sh")
+        .join("haulnix-flatpak-helper.sh")
 }
 
 /// Translate an absolute Unix path into the Windows form Wine exposes for it
@@ -339,16 +339,16 @@ fn flatpak_arguments(
     // Tell the helper where Steam lives instead of relying on the Flatpak app
     // having home access; the same root is also exposed with --filesystem
     // above and passed to Proton through STEAM_COMPAT_CLIENT_INSTALL_PATH.
-    arguments.push("--truckersmp-steam-root".to_string());
+    arguments.push("--haulnix-steam-root".to_string());
     arguments.push(options.steam_root.to_string_lossy().to_string());
 
     let environment = launch_environment(options);
     for (key, value) in environment.variables() {
-        arguments.push("--truckersmp-env".to_string());
+        arguments.push("--haulnix-env".to_string());
         arguments.push(format!("{key}={value}"));
     }
     for name in environment.removed() {
-        arguments.push("--truckersmp-unset".to_string());
+        arguments.push("--haulnix-unset".to_string());
         arguments.push((*name).to_string());
     }
 
@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(values["SteamAppId"], "227300");
         assert_eq!(values["SteamGameId"], "227300");
         assert_eq!(values["SteamClientLaunch"], "1");
-        assert_eq!(values["TRUCKERSMP_INJECTOR_QUIET"], "1");
+        assert_eq!(values["HAULNIX_INJECTOR_QUIET"], "1");
         assert!(values["WINEDLLOVERRIDES"].contains("d3dcompiler_47=n,b"));
         assert!(environment.removed().contains(&"LD_PRELOAD"));
     }
@@ -576,8 +576,8 @@ mod tests {
     fn flatpak_passes_game_environment_to_the_helper() {
         let arguments = flatpak_arguments(
             &test_options(),
-            Path::new("/tmp/inject/truckersmp-inject.exe"),
-            Path::new("/tmp/inject/truckersmp-flatpak-helper.sh"),
+            Path::new("/tmp/inject/haulnix-inject.exe"),
+            Path::new("/tmp/inject/haulnix-flatpak-helper.sh"),
         )
         .unwrap();
 
@@ -590,7 +590,7 @@ mod tests {
         assert!(
             arguments
                 .windows(2)
-                .any(|pair| pair[0] == "--truckersmp-steam-root" && pair[1] == "/tmp/steam-root")
+                .any(|pair| pair[0] == "--haulnix-steam-root" && pair[1] == "/tmp/steam-root")
         );
         assert!(
             !arguments
@@ -600,15 +600,17 @@ mod tests {
         assert!(
             arguments
                 .windows(2)
-                .any(|pair| { pair[0] == "--truckersmp-env" && pair[1] == "SteamAppId=227300" })
+                .any(|pair| { pair[0] == "--haulnix-env" && pair[1] == "SteamAppId=227300" })
         );
-        assert!(arguments.windows(2).any(|pair| {
-            pair[0] == "--truckersmp-env" && pair[1] == "TRUCKERSMP_INJECTOR_QUIET=1"
-        }));
+        assert!(
+            arguments.windows(2).any(|pair| {
+                pair[0] == "--haulnix-env" && pair[1] == "HAULNIX_INJECTOR_QUIET=1"
+            })
+        );
         assert!(
             arguments
                 .iter()
-                .any(|argument| argument == "--truckersmp-unset")
+                .any(|argument| argument == "--haulnix-unset")
         );
         assert!(arguments.iter().any(|argument| argument == "--"));
     }
@@ -617,10 +619,8 @@ mod tests {
     fn flatpak_helper_is_posix_shell() {
         assert!(!FLATPAK_HELPER.to_ascii_lowercase().contains("python"));
 
-        let path = std::env::temp_dir().join(format!(
-            "truckersmp-flatpak-helper-{}.sh",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("haulnix-flatpak-helper-{}.sh", std::process::id()));
         std::fs::write(&path, FLATPAK_HELPER).unwrap();
         if let Ok(status) = Command::new("sh").arg("-n").arg(&path).status() {
             assert!(

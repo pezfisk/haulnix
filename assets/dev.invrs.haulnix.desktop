@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=TruckersMP Linux
+Name=Haulnix
 Comment=Play Euro Truck Simulator 2 and American Truck Simulator online on Linux
-Exec=truckersmp-linux
-Icon=truckersmp-linux
+Exec=haulnix
+Icon=dev.invrs.haulnix
 Terminal=false
 Categories=Game;Simulation;
 Keywords=ETS2;ATS;TruckersMP;truck;multiplayer;
-StartupWMClass=truckersmp-linux
+StartupWMClass=haulnix

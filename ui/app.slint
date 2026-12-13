@@ -13,8 +13,8 @@ import { LogsPage } from "pages/logs.slint";
 import { ModsPage } from "pages/mods.slint";
 
 export component AppWindow inherits Window {
-    title: "TruckersMP Launcher - Linux";
-    icon: @image-url("../assets/truckersmp-linux.png");
+    title: "Haulnix";
+    icon: @image-url("../assets/dev.invrs.haulnix.png");
     preferred-width: 1180px;
     preferred-height: 720px;
     // Keep the fixed Home layout readable on small screens instead of
@@ -26,7 +26,7 @@ export component AppWindow inherits Window {
     default-font-size: 13px;
 
     in property <AppPage> page: AppPage.home;
-    in property <string> app-version: "v0.1.0 · unofficial";
+    in property <string> app-version: "v0.2.0 · unofficial";
     in property <GameKind> game: GameKind.ets2;
     in property <string> game-short: "ETS2";
     in property <string> game-name: "Euro Truck Simulator 2";
@@ -195,7 +195,7 @@ export component AppWindow inherits Window {
 
             // Faint truck mark in the lower right, like the classic launcher.
             Image {
-                source: @image-url("../assets/truckersmp-linux.png");
+                source: @image-url("../assets/dev.invrs.haulnix.png");
                 x: parent.width - 520px;
                 y: parent.height - 520px;
                 width: 520px;

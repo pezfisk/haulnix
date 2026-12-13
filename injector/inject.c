@@ -1,5 +1,5 @@
 /*
- * truckersmp-inject.exe
+ * haulnix-inject.exe
  *
  * Small Windows helper used by the native Linux launcher. It starts the game
  * suspended, injects the TruckersMP core DLL, and then resumes the process.
@@ -9,7 +9,7 @@
  * Rust application means the native launcher never has to run a Wine binary
  * itself: Proton runs this exe directly.
  *
- * Usage: truckersmp-inject.exe <game-dir> <mod-dir> [game options...]
+ * Usage: haulnix-inject.exe <game-dir> <mod-dir> [game options...]
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -24,7 +24,7 @@
  * NUL. The command-line buffer and its helpers enforce the same limit. */
 #define MAX_COMMAND_LINE 32767
 
-/* Set from TRUCKERSMP_INJECTOR_QUIET at startup. When enabled, fatal errors
+/* Set from HAULNIX_INJECTOR_QUIET at startup. When enabled, fatal errors
  * are written to the log (and stderr) instead of opening a message box, which
  * would block a headless launch. */
 static BOOL quiet_mode = FALSE;
@@ -57,7 +57,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR cmdline, int s
         return 1;
     }
     if (argc < 3) {
-        fail_message(L"Usage: truckersmp-inject.exe <game-dir> <mod-dir> [game options...]");
+        fail_message(L"Usage: haulnix-inject.exe <game-dir> <mod-dir> [game options...]");
         LocalFree(argv);
         return 2;
     }
@@ -308,7 +308,7 @@ static void report_failure(const wchar_t *message)
         write_stderr(message);
         return;
     }
-    MessageBoxW(NULL, message, L"TruckersMP Linux Launcher", MB_ICONERROR | MB_OK);
+    MessageBoxW(NULL, message, L"Haulnix Launcher", MB_ICONERROR | MB_OK);
 }
 
 static void write_log(const wchar_t *text)
@@ -322,7 +322,7 @@ static void write_log(const wchar_t *text)
         return;
     }
     if (!format_wide(log_path, MAX_PATH,
-                     L"%ls\\truckersmp-linux-injector.log", temp_path)) {
+                     L"%ls\\haulnix-injector.log", temp_path)) {
         return;
     }
 
@@ -363,12 +363,12 @@ static void write_stderr(const wchar_t *text)
     HeapFree(GetProcessHeap(), 0, utf8);
 }
 
-/* TRUE when TRUCKERSMP_INJECTOR_QUIET is set to a non-empty, non-false value. */
+/* TRUE when HAULNIX_INJECTOR_QUIET is set to a non-empty, non-false value. */
 static BOOL quiet_requested(void)
 {
     wchar_t value[32];
     DWORD length = GetEnvironmentVariableW(
-        L"TRUCKERSMP_INJECTOR_QUIET", value,
+        L"HAULNIX_INJECTOR_QUIET", value,
         (DWORD)(sizeof(value) / sizeof(value[0])));
     if (length == 0) {
         return FALSE;

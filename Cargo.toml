@@ -1,6 +1,6 @@
 [package]
-name = "truckersmp-linux"
-version = "0.1.0"
+name = "haulnix"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 description = "A native Linux launcher for TruckersMP (Euro Truck Simulator 2 / American Truck Simulator)"
@@ -54,30 +54,32 @@ extended-description = "A native Linux launcher for TruckersMP, the multiplayer 
 # dpkg-shlibdeps cannot detect them from the ELF headers alone.
 depends = "$auto, libfontconfig1, libfreetype6, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libx11-6, libxcursor1, libxi6, libxrandr2, libxinerama1, python3, xdg-utils"
 assets = [
-    ["target/release/truckersmp-linux", "usr/bin/", "755"],
-    ["assets/truckersmp-linux.desktop", "usr/share/applications/", "644"],
-    ["assets/truckersmp-linux.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
-    ["LICENSE", "usr/share/doc/truckersmp-linux/", "644"],
-    ["THIRD_PARTY_NOTICES.md", "usr/share/doc/truckersmp-linux/", "644"],
-    ["assets/fonts/OFL-Inter.txt", "usr/share/doc/truckersmp-linux/fonts/", "644"],
-    ["assets/fonts/OFL-JetBrainsMono.txt", "usr/share/doc/truckersmp-linux/fonts/", "644"],
-    ["assets/fonts/LICENSE-NerdFonts.txt", "usr/share/doc/truckersmp-linux/fonts/", "644"],
+    ["target/release/haulnix", "usr/bin/", "755"],
+    ["assets/dev.invrs.haulnix.desktop", "usr/share/applications/", "644"],
+    ["assets/dev.invrs.haulnix.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["assets/dev.invrs.haulnix.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["LICENSE", "usr/share/doc/haulnix/", "644"],
+    ["THIRD_PARTY_NOTICES.md", "usr/share/doc/haulnix/", "644"],
+    ["assets/fonts/OFL-Inter.txt", "usr/share/doc/haulnix/fonts/", "644"],
+    ["assets/fonts/OFL-JetBrainsMono.txt", "usr/share/doc/haulnix/fonts/", "644"],
+    ["assets/fonts/LICENSE-NerdFonts.txt", "usr/share/doc/haulnix/fonts/", "644"],
 ]
 
 [package.metadata.generate-rpm]
-name = "truckersmp-linux"
+name = "haulnix"
 release = "1"
 license = "MIT"
 summary = "Native Linux launcher for TruckersMP"
 assets = [
-    { source = "target/release/truckersmp-linux", dest = "/usr/bin/truckersmp-linux", mode = "755" },
-    { source = "assets/truckersmp-linux.desktop", dest = "/usr/share/applications/truckersmp-linux.desktop", mode = "644" },
-    { source = "assets/truckersmp-linux.png", dest = "/usr/share/icons/hicolor/256x256/apps/truckersmp-linux.png", mode = "644" },
-    { source = "LICENSE", dest = "/usr/share/licenses/truckersmp-linux/LICENSE", mode = "644" },
-    { source = "THIRD_PARTY_NOTICES.md", dest = "/usr/share/licenses/truckersmp-linux/THIRD_PARTY_NOTICES.md", mode = "644" },
-    { source = "assets/fonts/OFL-Inter.txt", dest = "/usr/share/licenses/truckersmp-linux/fonts/OFL-Inter.txt", mode = "644" },
-    { source = "assets/fonts/OFL-JetBrainsMono.txt", dest = "/usr/share/licenses/truckersmp-linux/fonts/OFL-JetBrainsMono.txt", mode = "644" },
-    { source = "assets/fonts/LICENSE-NerdFonts.txt", dest = "/usr/share/licenses/truckersmp-linux/fonts/LICENSE-NerdFonts.txt", mode = "644" },
+    { source = "target/release/haulnix", dest = "/usr/bin/haulnix", mode = "755" },
+    { source = "assets/dev.invrs.haulnix.desktop", dest = "/usr/share/applications/dev.invrs.haulnix.desktop", mode = "644" },
+    { source = "assets/dev.invrs.haulnix.png", dest = "/usr/share/icons/hicolor/256x256/apps/dev.invrs.haulnix.png", mode = "644" },
+    { source = "assets/dev.invrs.haulnix.metainfo.xml", dest = "/usr/share/metainfo/dev.invrs.haulnix.metainfo.xml", mode = "644" },
+    { source = "LICENSE", dest = "/usr/share/licenses/haulnix/LICENSE", mode = "644" },
+    { source = "THIRD_PARTY_NOTICES.md", dest = "/usr/share/licenses/haulnix/THIRD_PARTY_NOTICES.md", mode = "644" },
+    { source = "assets/fonts/OFL-Inter.txt", dest = "/usr/share/licenses/haulnix/fonts/OFL-Inter.txt", mode = "644" },
+    { source = "assets/fonts/OFL-JetBrainsMono.txt", dest = "/usr/share/licenses/haulnix/fonts/OFL-JetBrainsMono.txt", mode = "644" },
+    { source = "assets/fonts/LICENSE-NerdFonts.txt", dest = "/usr/share/licenses/haulnix/fonts/LICENSE-NerdFonts.txt", mode = "644" },
 ]
 
 [package.metadata.generate-rpm.requires]

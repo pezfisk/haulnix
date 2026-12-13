@@ -2,7 +2,7 @@
 #
 # Usage (from the repository root):
 #   cp scripts/PKGBUILD PKGBUILD
-#   VERSION=0.1.0 PROJECT_ROOT="$PWD" PKGDEST="$PWD/dist" \
+#   VERSION=0.2.0 PROJECT_ROOT="$PWD" PKGDEST="$PWD/dist" \
 #     makepkg --nodeps --cleanbuild
 #   rm PKGBUILD
 #
@@ -10,12 +10,12 @@
 # refuses to run as root. `PROJECT_ROOT` points at the checkout and
 # `PKGDEST`/`BUILDDIR` keep the output and temporary trees out of the source.
 
-pkgname=truckersmp-linux
+pkgname=haulnix
 pkgver=${VERSION:?VERSION must be set}
 pkgrel=1
 pkgdesc='Native Linux launcher for TruckersMP (ETS2/ATS multiplayer)'
 arch=('x86_64')
-url='https://github.com/pezfisk/truckersmp-linux'
+url='https://github.com/pezfisk/haulnix'
 license=('MIT')
 depends=(
   'glibc'
@@ -47,12 +47,12 @@ build() {
 
 package() {
   cd "${PROJECT_ROOT:?PROJECT_ROOT must be set}"
-  install -Dm755 target/release/truckersmp-linux \
-    "$pkgdir/usr/bin/truckersmp-linux"
-  install -Dm644 assets/truckersmp-linux.desktop \
-    "$pkgdir/usr/share/applications/truckersmp-linux.desktop"
-  install -Dm644 assets/truckersmp-linux.png \
-    "$pkgdir/usr/share/icons/hicolor/256x256/apps/truckersmp-linux.png"
+  install -Dm755 target/release/haulnix \
+    "$pkgdir/usr/bin/haulnix"
+  install -Dm644 assets/dev.invrs.haulnix.desktop \
+    "$pkgdir/usr/share/applications/dev.invrs.haulnix.desktop"
+  install -Dm644 assets/dev.invrs.haulnix.png \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/dev.invrs.haulnix.png"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 THIRD_PARTY_NOTICES.md \
     "$pkgdir/usr/share/licenses/$pkgname/THIRD_PARTY_NOTICES.md"

@@ -9,7 +9,7 @@ fn main() {
     println!("cargo:rerun-if-changed=injector/inject.c");
     println!("cargo:rerun-if-env-changed=MINGW_CC");
     println!("cargo:rerun-if-env-changed=MINGW_LDFLAGS");
-    println!("cargo:rerun-if-env-changed=TMP_INJECTOR_EXE");
+    println!("cargo:rerun-if-env-changed=HAULNIX_INJECTOR_EXE");
 
     slint_build::compile("ui/app.slint").expect("failed to compile ui/app.slint");
     build_injector();
@@ -19,14 +19,14 @@ fn main() {
 /// the TruckersMP core DLL into the suspended game process.
 fn build_injector() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR is set by cargo"));
-    let out_exe = out_dir.join("truckersmp-inject.exe");
+    let out_exe = out_dir.join("haulnix-inject.exe");
 
     // Escape hatch for packagers: provide a prebuilt Windows executable.
-    if let Ok(prebuilt) = env::var("TMP_INJECTOR_EXE") {
+    if let Ok(prebuilt) = env::var("HAULNIX_INJECTOR_EXE") {
         let prebuilt = Path::new(&prebuilt);
         fs::copy(prebuilt, &out_exe).unwrap_or_else(|e| {
             panic!(
-                "TMP_INJECTOR_EXE is set to {} but it could not be copied: {e}",
+                "HAULNIX_INJECTOR_EXE is set to {} but it could not be copied: {e}",
                 prebuilt.display()
             )
         });

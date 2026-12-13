@@ -1,6 +1,6 @@
 # Third-party notices
 
-TruckersMP Linux is distributed under the MIT license (see `LICENSE`). It
+Haulnix is distributed under the MIT license (see `LICENSE`). It
 links or bundles the third-party components listed here. This file is shipped
 with release packages and the AppImage. The crate list is generated from
 `Cargo.lock`; it includes transitive dependencies, some of which are only
@@ -74,7 +74,7 @@ This section is the authoritative attribution for the Windows injector. The
 launcher `LICENSE` covers the launcher source alone; it does not replace the
 attribution and licence terms recorded here.
 
-`injector/inject.c` is compiled into `truckersmp-inject.exe` by `build.rs`. The
+`injector/inject.c` is compiled into `haulnix-inject.exe` by `build.rs`. The
 DLL-injection technique and portions of the implementation are based on
 [truckersmp-cli](https://github.com/truckersmp-cli/truckersmp-cli), which is
 licensed under the MIT license. The injection approach follows the original
@@ -91,7 +91,7 @@ pinned commit of the third-party `ImagingSIMS/ImagingSIMS` repository and
 verifies its MD5. It is not part of this repository or its MIT-licensed source.
 The file is redistributed by Microsoft as part of the DirectX redistributable;
 users and packagers are responsible for confirming that their distribution
-complies with Microsoft's redistribution terms. `TMP_D3DCOMPILER_URL` can point
+complies with Microsoft's redistribution terms. `HAULNIX_D3DCOMPILER_URL` can point
 at a trusted mirror for offline or packaged installs.
 
 ## Rust crates

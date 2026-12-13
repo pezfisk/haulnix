@@ -5,8 +5,8 @@
 Do not open a public issue for a security problem. Report it privately through
 GitHub: open the repository **Security** tab and choose **Report a
 vulnerability**. That form reaches the maintainer without disclosing the issue
-publicly. Include the launcher version, the output of `truckersmp-linux
---check`, the relevant part of `~/.local/share/truckersmp-linux/logs/launcher.log`,
+publicly. Include the launcher version, the output of `haulnix
+--check`, the relevant part of `~/.local/share/haulnix/logs/launcher.log`,
 and enough detail to reproduce the problem.
 
 There is no guaranteed response time, but reports are read and handled as
@@ -22,7 +22,7 @@ releases are not maintained separately.
 This launcher downloads and executes binaries, so its trust assumptions should
 be explicit.
 
-- It builds and executes `truckersmp-inject.exe`. `build.rs` compiles
+- It builds and executes `haulnix-inject.exe`. `build.rs` compiles
   `injector/inject.c` with MinGW-w64, and the launcher runs the resulting helper
   through Proton. The helper starts the game suspended and injects the
   TruckersMP core DLL with `CreateRemoteThread` and `LoadLibraryW`. A replaced
@@ -36,11 +36,11 @@ be explicit.
   authenticity primitive.
 - It downloads Microsoft's native 64-bit `d3dcompiler_47.dll` from a pinned
   commit of a third-party mirror, verifies its MD5, and installs it into the
-  Proton prefix `system32` directory. `TMP_D3DCOMPILER_URL` overrides the
+  Proton prefix `system32` directory. `HAULNIX_D3DCOMPILER_URL` overrides the
   source URL for trusted mirrors. The file is not part of this repository.
 - It can bypass DNS for the CDN hostnames by connecting to pinned Cloudflare
   edge addresses. The HTTP client still validates the `ets2mp.com`
-  certificates for those hostnames. `TMP_CDN_IPS` overrides the addresses.
+  certificates for those hostnames. `HAULNIX_CDN_IPS` overrides the addresses.
 - It never handles TruckersMP credentials. Login and server selection happen
   inside the game.
 

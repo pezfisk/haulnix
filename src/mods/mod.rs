@@ -87,7 +87,7 @@ where
     cleanup_staging(mod_dir);
 
     let staging_path = mod_dir.join(format!(
-        ".truckersmp-linux-staging-{}-{}",
+        ".haulnix-staging-{}-{}",
         std::process::id(),
         next_staging_id()
     ));
@@ -373,7 +373,7 @@ fn archive_old_files(
         .map(|file| file.path.as_str())
         .collect();
     let archive_root = mod_dir
-        .join(".truckersmp-linux-mods-obsolete")
+        .join(".haulnix-mods-obsolete")
         .join(crate::util::unix_timestamp().to_string());
     let mut archived = 0;
 
@@ -439,9 +439,7 @@ fn cleanup_staging(mod_dir: &Path) {
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if name
-            .to_string_lossy()
-            .starts_with(".truckersmp-linux-staging-")
+        if name.to_string_lossy().starts_with(".haulnix-staging-")
             && entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
         {
             let _ = fs::remove_dir_all(entry.path());
@@ -466,7 +464,7 @@ mod tests {
         assert!(!outcome.replaced);
         assert_eq!(outcome.package.title, "My Mod");
         assert!(mods.join("My Mod.scs").is_file());
-        assert!(mods.join(".truckersmp-linux-mods.json").is_file());
+        assert!(mods.join(".haulnix-mods.json").is_file());
 
         let rows = list(&mods, Some("1.53.3.5"));
         assert_eq!(rows.len(), 1);
@@ -508,7 +506,7 @@ mod tests {
     fn removes_stale_staging_directories_before_installing() {
         let temp = TempDir::new("stale-staging");
         let mods = temp.path().join("mod");
-        let stale = mods.join(".truckersmp-linux-staging-999-1");
+        let stale = mods.join(".haulnix-staging-999-1");
         fs::create_dir_all(&stale).unwrap();
         fs::write(stale.join("leftover.scs"), b"partial").unwrap();
 
@@ -567,7 +565,7 @@ mod tests {
         let outcome = install(&second, &mods, |_| {}).expect("install second");
         assert_eq!(outcome.archived, 1);
         assert!(!mods.join("two.scs").exists());
-        let obsolete = mods.join(".truckersmp-linux-mods-obsolete");
+        let obsolete = mods.join(".haulnix-mods-obsolete");
         assert!(obsolete.is_dir());
     }
 }

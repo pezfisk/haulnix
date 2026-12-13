@@ -60,12 +60,12 @@ pub(crate) fn parse_arguments() -> Result<Arguments> {
 }
 pub(crate) fn print_help() {
     println!(
-        "truckersmp-linux {version}
+        "haulnix {version}
 
 A native Linux launcher for TruckersMP.
 
 USAGE:
-    truckersmp-linux [OPTIONS]
+    haulnix [OPTIONS]
 
 OPTIONS:
     -g, --game <ets2|ats>   Select the game (default: saved setting or ETS2)

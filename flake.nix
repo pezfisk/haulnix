@@ -30,7 +30,7 @@
             libXinerama
           ];
           app = pkgs.rustPlatform.buildRustPackage {
-            pname = "truckersmp-linux";
+            pname = "haulnix";
             version = "0.1.0";
             src = pkgs.lib.cleanSourceWith {
               src = ./.;
@@ -63,21 +63,23 @@
             };
 
             postInstall = ''
-              install -Dm644 assets/truckersmp-linux.desktop \
-                $out/share/applications/truckersmp-linux.desktop
-              install -Dm644 assets/icon.svg \
-                $out/share/icons/hicolor/scalable/apps/truckersmp-linux.svg
+              install -Dm644 assets/dev.invrs.haulnix.desktop \
+                $out/share/applications/dev.invrs.haulnix.desktop
+              install -Dm644 assets/dev.invrs.haulnix.svg \
+                $out/share/icons/hicolor/scalable/apps/dev.invrs.haulnix.svg
+              install -Dm644 assets/dev.invrs.haulnix.metainfo.xml \
+                $out/share/metainfo/dev.invrs.haulnix.metainfo.xml
               install -Dm644 LICENSE \
-                $out/share/doc/truckersmp-linux/LICENSE
+                $out/share/doc/haulnix/LICENSE
               install -Dm644 THIRD_PARTY_NOTICES.md \
-                $out/share/doc/truckersmp-linux/THIRD_PARTY_NOTICES.md
+                $out/share/doc/haulnix/THIRD_PARTY_NOTICES.md
               install -Dm644 assets/fonts/OFL-Inter.txt \
-                $out/share/doc/truckersmp-linux/fonts/OFL-Inter.txt
+                $out/share/doc/haulnix/fonts/OFL-Inter.txt
               install -Dm644 assets/fonts/OFL-JetBrainsMono.txt \
-                $out/share/doc/truckersmp-linux/fonts/OFL-JetBrainsMono.txt
+                $out/share/doc/haulnix/fonts/OFL-JetBrainsMono.txt
               install -Dm644 assets/fonts/LICENSE-NerdFonts.txt \
-                $out/share/doc/truckersmp-linux/fonts/LICENSE-NerdFonts.txt
-              wrapProgram $out/bin/truckersmp-linux \
+                $out/share/doc/haulnix/fonts/LICENSE-NerdFonts.txt
+              wrapProgram $out/bin/haulnix \
                 --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs} \
                 --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.python3 pkgs.xdg-utils ]}
             '';
@@ -85,14 +87,14 @@
             meta = with pkgs.lib; {
               description = "Native Linux launcher for TruckersMP";
               license = licenses.mit;
-              mainProgram = "truckersmp-linux";
+              mainProgram = "haulnix";
               platforms = [ "x86_64-linux" ];
             };
           };
         in
         {
           default = app;
-          truckersmp-linux = app;
+          haulnix = app;
         }
       );
 
@@ -161,11 +163,11 @@
       apps = forAllSystems (pkgs: {
         default = {
           type = "app";
-          program = "${self.packages.${pkgs.system}.default}/bin/truckersmp-linux";
+          program = "${self.packages.${pkgs.system}.default}/bin/haulnix";
         };
         build-appimage = {
           type = "app";
-          program = toString (pkgs.writeShellScript "build-truckersmp-appimage" ''
+          program = toString (pkgs.writeShellScript "build-haulnix-appimage" ''
             if [ ! -x ./scripts/build-appimage.sh ]; then
               echo "Run this from the project checkout." >&2
               exit 1

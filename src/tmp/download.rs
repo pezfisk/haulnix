@@ -13,7 +13,7 @@
 //! The overlay also needs Microsoft's native `d3dcompiler_47.dll`, which is
 //! not hosted by TruckersMP. It is fetched from a single, pinned commit of the
 //! third-party `ImagingSIMS/ImagingSIMS` repository (see `D3DCOMPILER_COMMIT`)
-//! and checked against a pinned MD5. `TMP_D3DCOMPILER_URL` can point at a
+//! and checked against a pinned MD5. `HAULNIX_D3DCOMPILER_URL` can point at a
 //! trusted mirror for packaging or offline installs; the checksum is still
 //! enforced either way. This is a deliberate, documented packaging and trust
 //! trade-off, not an upstream protocol requirement.
@@ -224,7 +224,7 @@ pub fn fetch_d3dcompiler(cache_dir: &Path) -> Result<PathBuf> {
         return Ok(path);
     }
 
-    let url = std::env::var("TMP_D3DCOMPILER_URL").unwrap_or_else(|_| d3dcompiler_url());
+    let url = std::env::var("HAULNIX_D3DCOMPILER_URL").unwrap_or_else(|_| d3dcompiler_url());
     let remote = RemoteFile {
         md5: D3DCOMPILER_MD5.to_string(),
         path: "d3dcompiler_47.dll".to_string(),

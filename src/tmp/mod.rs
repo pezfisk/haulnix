@@ -18,7 +18,7 @@ pub use api::{ClientInfo, Server, fetch_client_info, fetch_servers};
 pub use download::{D3DCOMPILER_MD5, fetch_d3dcompiler, hash_file};
 pub use manifest::{SyncEvent, SyncOutcome, check, local_mod_present, sync};
 
-const USER_AGENT: &str = concat!("truckersmp-linux/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("haulnix/", env!("CARGO_PKG_VERSION"));
 
 /// Maximum size of a JSON API or file-list response (8 MiB). These documents
 /// are a few hundred KiB at most; anything larger is treated as hostile or
@@ -77,7 +77,7 @@ impl TmpResolver {
     fn new() -> Self {
         let mut ips: Vec<IpAddr> = Vec::new();
 
-        if let Ok(value) = std::env::var("TMP_CDN_IPS") {
+        if let Ok(value) = std::env::var("HAULNIX_CDN_IPS") {
             for part in value.split(',') {
                 if let Ok(ip) = part.trim().parse::<IpAddr>() {
                     ips.push(ip);
@@ -200,12 +200,12 @@ fn download_agent() -> Agent {
 }
 
 fn files_url() -> String {
-    std::env::var("TMP_FILES_URL")
+    std::env::var("HAULNIX_FILES_URL")
         .unwrap_or_else(|_| "https://update.ets2mp.com/files.json".to_string())
 }
 
 fn download_bases() -> Vec<String> {
-    if let Ok(value) = std::env::var("TMP_DOWNLOAD_URL") {
+    if let Ok(value) = std::env::var("HAULNIX_DOWNLOAD_URL") {
         return value
             .split(',')
             .map(|part| part.trim().trim_end_matches('/').to_string())
@@ -219,7 +219,7 @@ fn download_bases() -> Vec<String> {
 }
 
 fn api_base() -> String {
-    std::env::var("TMP_API_URL")
+    std::env::var("HAULNIX_API_URL")
         .unwrap_or_else(|_| "https://api.truckersmp.com/v2".to_string())
         .trim_end_matches('/')
         .to_string()

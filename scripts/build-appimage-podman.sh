@@ -13,16 +13,16 @@
 #   ./scripts/build-appimage-podman.sh                # build
 #   ./scripts/build-appimage-podman.sh --rebuild-image # refresh the builder image
 #
-# Output: dist/TruckersMP-Linux-x86_64.AppImage
+# Output: dist/Haulnix-x86_64.AppImage
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-IMAGE="${IMAGE:-localhost/truckersmp-appimage-builder:22.04}"
+IMAGE="${IMAGE:-localhost/haulnix-appimage-builder:22.04}"
 BASE_IMAGE="${BASE_IMAGE:-docker.io/library/ubuntu:22.04}"
 VERSION="${VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)}"
-OUTPUT="dist/TruckersMP-Linux-x86_64.AppImage"
+OUTPUT="dist/Haulnix-x86_64.AppImage"
 
 need() {
     if ! command -v "$1" >/dev/null 2>&1; then
@@ -95,9 +95,9 @@ mkdir -p dist
 echo "Building $VERSION in Podman…"
 podman run --rm \
     --volume "$ROOT":/work:Z \
-    --volume truckersmp-appimage-cargo-registry:/usr/local/cargo/registry \
-    --volume truckersmp-appimage-cargo-git:/usr/local/cargo/git \
-    --volume truckersmp-appimage-target:/work/target \
+    --volume haulnix-appimage-cargo-registry:/usr/local/cargo/registry \
+    --volume haulnix-appimage-cargo-git:/usr/local/cargo/git \
+    --volume haulnix-appimage-target:/work/target \
     --env VERSION="$VERSION" \
     --env CARGO_TERM_COLOR="${CARGO_TERM_COLOR:-always}" \
     --workdir /work \

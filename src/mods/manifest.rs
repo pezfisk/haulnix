@@ -14,7 +14,9 @@ use sha2::Sha256;
 use crate::util::{modified_nanos, safe_relative_path, write_atomic};
 
 pub const MANIFEST_VERSION: u32 = 1;
-pub const MANIFEST_FILE: &str = ".truckersmp-linux-mods.json";
+pub const MANIFEST_FILE: &str = ".haulnix-mods.json";
+/// The manifest name used before the project was renamed in 0.2.0.
+const LEGACY_MANIFEST_FILE: &str = ".truckersmp-linux-mods.json";
 
 /// One file installed by a package, relative to the mod directory.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -79,13 +81,16 @@ pub fn manifest_path(mod_dir: &Path) -> PathBuf {
 /// Load the manifest. A missing, malformed or newer manifest is treated as
 /// empty rather than risking changes based on data we do not understand.
 pub fn load(mod_dir: &Path) -> Manifest {
-    let Ok(text) = fs::read_to_string(manifest_path(mod_dir)) else {
-        return Manifest::default();
-    };
-    match serde_json::from_str::<Manifest>(&text) {
-        Ok(manifest) if manifest.version <= MANIFEST_VERSION => manifest,
-        _ => Manifest::default(),
+    for path in [manifest_path(mod_dir), mod_dir.join(LEGACY_MANIFEST_FILE)] {
+        let Ok(text) = fs::read_to_string(path) else {
+            continue;
+        };
+        return match serde_json::from_str::<Manifest>(&text) {
+            Ok(manifest) if manifest.version <= MANIFEST_VERSION => manifest,
+            _ => Manifest::default(),
+        };
     }
+    Manifest::default()
 }
 
 /// Save the manifest atomically with a flushed temporary file and rename.
@@ -96,7 +101,10 @@ pub fn save(mod_dir: &Path, manifest: &Manifest) -> Result<()> {
     // work for files produced here.
     document.version = MANIFEST_VERSION;
     let text = serde_json::to_string_pretty(&document)?;
-    write_atomic(&manifest_path(mod_dir), text.as_bytes())
+    write_atomic(&manifest_path(mod_dir), text.as_bytes())?;
+    // The renamed file supersedes the pre-0.2.0 manifest once it is written.
+    let _ = fs::remove_file(mod_dir.join(LEGACY_MANIFEST_FILE));
+    Ok(())
 }
 
 pub fn find<'a>(manifest: &'a Manifest, id: &str) -> Option<&'a InstalledPackage> {

@@ -9,6 +9,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Nothing yet.
 
+## [0.2.0] - 2026-12-13
+
+The project is now Haulnix. The Flatpak application ID is `dev.invrs.haulnix`.
+
+### Changed
+
+- Renamed the project, binary and packages from TruckersMP Linux to Haulnix.
+- Configuration and data moved to `~/.config/haulnix` and
+  `~/.local/share/haulnix`. Existing configuration, client files and mod
+  manifests are migrated on first start.
+- Environment overrides are now `HAULNIX_DATA_DIR`, `HAULNIX_MOD_DIR`,
+  `HAULNIX_CDN_IPS`, `HAULNIX_D3DCOMPILER_URL`, `HAULNIX_FILES_URL`,
+  `HAULNIX_DOWNLOAD_URL`, `HAULNIX_API_URL`, `HAULNIX_INJECTOR_EXE` and
+  `HAULNIX_FLATPAK_LOGIN_TIMEOUT`. The previous `TRUCKERSMP_*` and `TMP_*`
+  names are no longer read.
+- The desktop file, icon and AppStream metadata use the `dev.invrs.haulnix`
+  application ID.
+
+### Added
+
+- AppStream metadata for software centers and Flathub.
+
 ## [0.1.0] - 2026-12-12
 
 This is the first public release. The GUI, Proton launch, DLL injection,

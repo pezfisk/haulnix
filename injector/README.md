@@ -16,13 +16,13 @@ The technique is the same one used by the official Windows launcher and by
 [truckersmp-cli](https://github.com/truckersmp-cli/truckersmp-cli), whose C
 injector is MIT licensed and served as the starting point here. This version
 uses wide-character paths, a GUI subsystem (no console window flash), and
-writes fatal errors to `%TEMP%\truckersmp-linux-injector.log` and, unless quiet
+writes fatal errors to `%TEMP%\haulnix-injector.log` and, unless quiet
 mode is enabled, a message box.
 
 ## Command line
 
 ```text
-truckersmp-inject.exe <game-dir> <mod-dir> [game options...]
+haulnix-inject.exe <game-dir> <mod-dir> [game options...]
 ```
 
 `<game-dir>` and `<mod-dir>` are Windows paths. The launcher now converts its
@@ -39,13 +39,13 @@ silently truncating a path or argument.
 
 ## Error reporting and headless launches
 
-Fatal errors are appended to `%TEMP%\truckersmp-linux-injector.log` and then
+Fatal errors are appended to `%TEMP%\haulnix-injector.log` and then
 shown in a message box. That dialog blocks a non-interactive launch, so set
-`TRUCKERSMP_INJECTOR_QUIET` to a non-empty value other than `0`, `false`, `no`
+`HAULNIX_INJECTOR_QUIET` to a non-empty value other than `0`, `false`, `no`
 or `off` to suppress it:
 
 ```bash
-TRUCKERSMP_INJECTOR_QUIET=1
+HAULNIX_INJECTOR_QUIET=1
 ```
 
 The launcher sets this in the game launch environment for every launch, so a
@@ -58,6 +58,6 @@ variable before starting it enables the same behavior; the default
 Build manually:
 
 ```bash
-x86_64-w64-mingw32-gcc inject.c -o truckersmp-inject.exe \
+x86_64-w64-mingw32-gcc inject.c -o haulnix-inject.exe \
   -O2 -municode -mwindows -static-libgcc -lshell32
 ```

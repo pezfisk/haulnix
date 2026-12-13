@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve TruckersMP Linux. This project is an unofficial
+Thanks for helping improve Haulnix. This project is an unofficial
 community launcher for the Windows TruckersMP client on Linux. Keep changes
 focused and testable, and remember that the GUI, Proton, and Flatpak paths need
 a real desktop to verify.
@@ -33,7 +33,7 @@ rustup component add rustfmt clippy
 
 The minimum supported Rust version is 1.95. The MinGW-w64 cross compiler is
 required because `build.rs` compiles `injector/inject.c` into
-`truckersmp-inject.exe`. Set `TMP_INJECTOR_EXE` to use a prebuilt helper, or set
+`haulnix-inject.exe`. Set `HAULNIX_INJECTOR_EXE` to use a prebuilt helper, or set
 `MINGW_CC` and `MINGW_LDFLAGS` for a non-standard toolchain.
 
 ## Checks

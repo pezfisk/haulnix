@@ -62,7 +62,7 @@ mod tests {
 
     fn test_directory(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!(
-            "truckersmp-lock-{name}-{}-{:?}",
+            "haulnix-lock-{name}-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
