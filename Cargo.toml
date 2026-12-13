@@ -31,6 +31,7 @@ slint = { version = "1.19", default-features = false, features = [
     "compat-1-18",
 ] }
 ureq = "3"
+zbus = "5"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [build-dependencies]

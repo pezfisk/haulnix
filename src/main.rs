@@ -6,6 +6,7 @@ mod launch;
 mod lock;
 mod model;
 mod mods;
+mod portal;
 mod runtime;
 mod tmp;
 mod ui;

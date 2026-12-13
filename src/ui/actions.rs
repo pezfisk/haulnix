@@ -454,13 +454,13 @@ impl AppUi {
         if !url.starts_with("https://") {
             return;
         }
-        self.open_with_xdg(std::ffi::OsString::from(url), url.to_string());
+        self.open_target(std::ffi::OsString::from(url), url.to_string());
     }
 
-    /// Hand a URL or folder to `xdg-open` (on the host inside Flatpak) without
-    /// inheriting the launcher's stdio and without blocking the UI while the
-    /// helper runs.
-    fn open_with_xdg(&self, target: std::ffi::OsString, label: String) {
+    /// Open a URL through the desktop portal, or hand it to `xdg-open` (on the
+    /// host inside Flatpak) without inheriting the launcher's stdio and without
+    /// blocking the UI while the helper runs.
+    fn open_target(&self, target: std::ffi::OsString, label: String) {
         let paths = self.shared.paths.clone();
         let tx = self.tx.clone();
         thread::spawn(move || {
@@ -468,6 +468,10 @@ impl AppUi {
                 util::log_line(&paths, &message);
                 let _ = tx.send(Event::Log(message));
             };
+            let text = target.to_string_lossy();
+            if text.starts_with("https://") && crate::portal::open_uri(&text).is_ok() {
+                return;
+            }
             let mut probe = Command::new("xdg-open");
             probe.arg(&target);
             let mut command = crate::host::wrap(probe);
@@ -672,7 +676,7 @@ impl AppUi {
             return;
         }
         let label = dir.display().to_string();
-        self.open_with_xdg(dir.into_os_string(), label);
+        self.open_target(dir.into_os_string(), label);
     }
 
     pub(super) fn refresh_mods(&self) {

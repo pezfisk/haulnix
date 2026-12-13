@@ -1783,6 +1783,7 @@ dependencies = [
  "slint",
  "slint-build",
  "ureq",
+ "zbus",
  "zip",
 ]
 
