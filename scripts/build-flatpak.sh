@@ -24,5 +24,5 @@ if [ ! -f "$SOURCES" ]; then
     exit 1
 fi
 
-exec flatpak-builder --user --install --force-clean \
+exec flatpak-builder --user --install --force-clean --disable-rofiles-fuse \
     "$ROOT/flatpak/build-dir" "$MANIFEST"
