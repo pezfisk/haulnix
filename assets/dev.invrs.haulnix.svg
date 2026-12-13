@@ -1,23 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#16222e"/>
-      <stop offset="1" stop-color="#0b1118"/>
-    </linearGradient>
-    <linearGradient id="amber" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffc14d"/>
-      <stop offset="1" stop-color="#f5a524"/>
-    </linearGradient>
-  </defs>
-  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
-  <path d="M38 168h180" stroke="#22323f" stroke-width="8" stroke-linecap="round"/>
-  <path d="M38 190h180" stroke="#22323f" stroke-width="4" stroke-linecap="round"/>
-  <path d="M56 150V96c0-6 5-11 11-11h56l24 24h42c6 0 11 5 11 11v30a8 8 0 0 1-8 8H64a8 8 0 0 1-8-8Z" fill="url(#amber)"/>
-  <rect x="74" y="101" width="43" height="26" rx="4" fill="#0b1118"/>
-  <rect x="132" y="114" width="34" height="13" rx="3" fill="#0b1118" opacity=".75"/>
-  <circle cx="91" cy="158" r="14" fill="#0b1118"/>
-  <circle cx="91" cy="158" r="6" fill="#8ba0b2"/>
-  <circle cx="174" cy="158" r="14" fill="#0b1118"/>
-  <circle cx="174" cy="158" r="6" fill="#8ba0b2"/>
-  <path d="M192 89h22" stroke="#3fb950" stroke-width="8" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="109 113 1024 1022" width="1024" height="1024">
+  <path fill="#27245c" d="M420 113H822C1040 113 1133 206 1133 426V822C1133 1042 1040 1135 822 1135H420C202 1135 109 1042 109 822V426C109 206 202 113 420 113Z"/>
+
+  <path fill="#f5f4f9" transform="matrix(1 0 -0.17 1 106 0)" d="M342 468C342 396 400 338 472 338H500Q526 338 526 364V538H722V468C722 396 780 338 852 338H880Q906 338 906 364V779C906 851 848 909 776 909H748Q722 909 722 883V700H526V800H342Z"/>
+
+  <path fill="#ff7d1f" stroke="#27245c" stroke-width="40" stroke-linejoin="round" paint-order="stroke"
+        d="M253 892C370 668 600 607 802 607C885 607 955 628 999 656C780 660 570 745 450 909H268Q244 909 253 892Z"/>
+
+  <path fill="#27245c" d="M470 750Q518 715 574 690L596 710Q543 737 499 772ZM626 668Q661 654 700 647L716 664Q679 673 646 687ZM748 636Q782 629 817 628L829 640Q795 643 762 651Z"/>
 </svg>
