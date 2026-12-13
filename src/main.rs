@@ -104,6 +104,27 @@ fn check(game: Option<Game>) -> Result<()> {
     let install = selected_install(&config, &detection, game);
 
     println!("Haulnix {}", env!("CARGO_PKG_VERSION"));
+    println!(
+        "Sandbox: {}",
+        if host::is_flatpak() {
+            "Flatpak"
+        } else {
+            "none"
+        }
+    );
+    if host::is_flatpak() {
+        let ok = host::wrap(std::process::Command::new("true"))
+            .status()
+            .is_ok_and(|status| status.success());
+        println!(
+            "Host command access: {}",
+            if ok {
+                "ok"
+            } else {
+                "denied (needs org.freedesktop.Flatpak)"
+            }
+        );
+    }
     println!("Data directory: {}", paths.data_dir.display());
     println!("Configuration: {}", paths.config_file.display());
     println!("Selected game: {}", game.display_name());

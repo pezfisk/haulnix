@@ -22,8 +22,10 @@ pub fn is_flatpak() -> bool {
 ///
 /// `flatpak-spawn --host` starts the command with the host session's
 /// environment, so only the variables this command explicitly sets are
-/// forwarded. A variable removed with [`Command::env_remove`] is forwarded as
-/// an empty value, because the portal has no way to unset a host variable.
+/// forwarded. Removed variables are unset with `env -u`, because an empty
+/// `LD_LIBRARY_PATH` or `PYTHONPATH` would mean the working directory.
+/// Standard input/output settings are not carried over: set them on the
+/// returned command.
 pub fn wrap(command: Command) -> Command {
     if is_flatpak() {
         host_command(command)
@@ -45,17 +47,28 @@ fn host_command(command: Command) -> Command {
         host.arg(option);
     }
 
+    let mut removed = Vec::new();
     for (name, value) in command.get_envs() {
-        let mut option = OsString::from("--env=");
-        option.push(name);
-        option.push("=");
-        if let Some(value) = value {
-            option.push(value);
+        match value {
+            Some(value) => {
+                let mut option = OsString::from("--env=");
+                option.push(name);
+                option.push("=");
+                option.push(value);
+                host.arg(option);
+            }
+            None => removed.push(name),
         }
-        host.arg(option);
     }
 
     host.arg("--");
+    if !removed.is_empty() {
+        host.arg("env");
+        for name in removed {
+            host.arg("-u").arg(name);
+        }
+        host.arg("--");
+    }
     host.arg(command.get_program());
     host.args(command.get_args());
     host
@@ -92,16 +105,31 @@ mod tests {
     }
 
     #[test]
-    fn forwards_set_and_removed_environment_variables() {
+    fn forwards_set_variables_and_unsets_removed_ones() {
         let mut command = Command::new("proton");
         command.env("SteamAppId", "227300");
+        command.env("WINEDLLOVERRIDES", "d3dcompiler_47=n,b");
         command.env_remove("LD_PRELOAD");
 
         let host = host_command(command);
 
         let arguments = arguments(&host);
         assert!(arguments.contains(&"--env=SteamAppId=227300".to_string()));
-        assert!(arguments.contains(&"--env=LD_PRELOAD=".to_string()));
+        assert!(arguments.contains(&"--env=WINEDLLOVERRIDES=d3dcompiler_47=n,b".to_string()));
+        assert!(
+            !arguments
+                .iter()
+                .any(|argument| argument.starts_with("--env=LD_PRELOAD"))
+        );
+        let separator = arguments
+            .iter()
+            .position(|argument| argument == "--")
+            .expect("command separator");
+        assert_eq!(
+            &arguments[separator + 1..separator + 5],
+            ["env", "-u", "LD_PRELOAD", "--"]
+        );
+        assert_eq!(arguments[separator + 5], "proton");
     }
 
     #[test]

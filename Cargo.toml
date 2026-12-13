@@ -48,6 +48,9 @@ maintainer = "Marco Rodriguez <marco@invrs.dev>"
 copyright = "2026, Marco Rodriguez"
 section = "games"
 priority = "optional"
+conflicts = "truckersmp-linux"
+replaces = "truckersmp-linux"
+provides = "truckersmp-linux"
 license-file = ["LICENSE", "0"]
 extended-description = "A native Linux launcher for TruckersMP, the multiplayer mod for Euro Truck Simulator 2 and American Truck Simulator."
 # Slint's winit backend loads wayland/xkbcommon and the GL stack at runtime, so
@@ -81,6 +84,12 @@ assets = [
     { source = "assets/fonts/OFL-JetBrainsMono.txt", dest = "/usr/share/licenses/haulnix/fonts/OFL-JetBrainsMono.txt", mode = "644" },
     { source = "assets/fonts/LICENSE-NerdFonts.txt", dest = "/usr/share/licenses/haulnix/fonts/LICENSE-NerdFonts.txt", mode = "644" },
 ]
+
+[package.metadata.generate-rpm.obsoletes]
+truckersmp-linux = "*"
+
+[package.metadata.generate-rpm.provides]
+truckersmp-linux = "*"
 
 [package.metadata.generate-rpm.requires]
 fontconfig = "*"

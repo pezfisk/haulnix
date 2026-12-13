@@ -699,14 +699,14 @@ for comm in /proc/[0-9]*/comm; do
 done
 exit 1
 "#;
-    let mut command = Command::new("sh");
+    let mut probe = Command::new("sh");
+    probe.arg("-c").arg(SCRIPT);
+    let mut command = crate::host::wrap(probe);
     command
-        .arg("-c")
-        .arg(SCRIPT)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    crate::host::wrap(command)
+    command
         .status()
         .map(|status| status.success())
         .unwrap_or(false)
@@ -831,7 +831,7 @@ mod tests {
     #[test]
     fn finds_the_proton_root_behind_an_executable() {
         let root = std::env::temp_dir().join(format!(
-            "truckersmp-proton-root-{}-{:?}",
+            "haulnix-proton-root-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));

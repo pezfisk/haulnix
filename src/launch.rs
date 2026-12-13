@@ -168,17 +168,19 @@ fn initialize_prefix(options: &LaunchOptions) -> Result<()> {
     let prefix = prefix_parent(&options.prefix);
     fs::create_dir_all(&prefix)
         .with_context(|| format!("could not create {}", prefix.display()))?;
-    let mut command = Command::new(&options.proton.executable);
-    command
+    let mut proton = Command::new(&options.proton.executable);
+    proton
         .args(["run", "wineboot"])
-        .current_dir(&options.game_dir)
+        .current_dir(&options.game_dir);
+    launch_environment(options).apply(&mut proton);
+    // Do not load the game overlay into wineboot.
+    proton.env_remove("LD_PRELOAD");
+    let mut command = crate::host::wrap(proton);
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    launch_environment(options).apply(&mut command);
-    // Do not load the game overlay into wineboot.
-    command.env_remove("LD_PRELOAD");
-    let status = crate::host::wrap(command)
+    let status = command
         .status()
         .context("could not run wineboot to initialize the Proton prefix")?;
     if !status.success() {
@@ -358,32 +360,49 @@ fn flatpak_arguments(
     Ok(arguments)
 }
 
+fn flatpak_command(options: &LaunchOptions, injector: &Path, helper: &Path) -> Result<Command> {
+    let mut command = Command::new("flatpak");
+    command
+        .args(flatpak_arguments(options, injector, helper)?)
+        .current_dir(&options.game_dir);
+    Ok(command)
+}
+
 fn build_flatpak_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
     let helper = prepare_flatpak_helper(&flatpak_helper_path(injector))?;
-    let arguments = flatpak_arguments(options, injector, &helper)?;
-    let mut command = Command::new("flatpak");
-    command.args(&arguments).current_dir(&options.game_dir);
-    Ok(command)
+    flatpak_command(options, injector, &helper)
 }
 
 /// Stop the running Flatpak Steam client. The launcher starts it again inside
 /// the sandbox where the game will run.
 pub fn stop_flatpak_steam() {
-    let mut command = Command::new("flatpak");
-    command.args(["kill", FLATPAK_APP_ID]);
-    let killed = crate::host::wrap(command)
+    let mut kill = Command::new("flatpak");
+    kill.args(["kill", FLATPAK_APP_ID]);
+    if !crate::host::wrap(kill)
         .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
-    if !killed {
+        .is_ok_and(|status| status.success())
+    {
         return;
     }
     for _ in 0..50 {
-        if !crate::detect::steam_running() {
+        if !flatpak_app_running() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
+}
+
+/// Whether Steam's Flatpak is still running. `flatpak ps` is checked instead
+/// of the process list so a native Steam does not keep the launcher waiting.
+fn flatpak_app_running() -> bool {
+    let mut command = Command::new("flatpak");
+    command.args(["ps", "--columns=application"]);
+    let Ok(output) = crate::host::wrap(command).output() else {
+        return false;
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .any(|line| line.trim() == FLATPAK_APP_ID)
 }
 
 pub fn build_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
@@ -434,14 +453,18 @@ fn launch_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
     let command = if options.flatpak {
         build_flatpak_command(options, injector)?
     } else {
-        let mut command = Command::new(&options.proton.executable);
-        command
-            .args(&proton_arguments(options, injector)?)
-            .current_dir(&options.game_dir);
-        launch_environment(options).apply(&mut command);
-        command
+        native_command(options, injector)?
     };
     Ok(crate::host::wrap(command))
+}
+
+fn native_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
+    let mut command = Command::new(&options.proton.executable);
+    command
+        .args(&proton_arguments(options, injector)?)
+        .current_dir(&options.game_dir);
+    launch_environment(options).apply(&mut command);
+    Ok(command)
 }
 
 pub fn spawn(command: &mut Command) -> Result<Child> {
@@ -451,7 +474,13 @@ pub fn spawn(command: &mut Command) -> Result<Child> {
 }
 
 pub fn describe(options: &LaunchOptions, injector: &Path) -> Result<String> {
-    let command = launch_command(options, injector)?;
+    // A dry run must not install the Flatpak helper as a side effect.
+    let command = if options.flatpak {
+        flatpak_command(options, injector, &flatpak_helper_path(injector))?
+    } else {
+        native_command(options, injector)?
+    };
+    let command = crate::host::wrap(command);
     let mut parts = vec![command.get_program().to_string_lossy().into_owned()];
     parts.extend(
         command
@@ -545,7 +574,7 @@ mod tests {
     #[test]
     fn launch_environment_adds_login_and_overlay_values() {
         let root = std::env::temp_dir().join(format!(
-            "truckersmp-launch-env-{}-{:?}",
+            "haulnix-launch-env-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
@@ -663,7 +692,7 @@ mod tests {
 
     #[test]
     fn rejects_non_pe_files() {
-        let path = std::env::temp_dir().join(format!("truckersmp-pe-test-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("haulnix-pe-test-{}", std::process::id()));
         let mut file = std::fs::File::create(&path).unwrap();
         file.write_all(b"not a windows executable\n").unwrap();
         drop(file);

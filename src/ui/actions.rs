@@ -468,13 +468,14 @@ impl AppUi {
                 util::log_line(&paths, &message);
                 let _ = tx.send(Event::Log(message));
             };
-            let mut command = Command::new("xdg-open");
+            let mut probe = Command::new("xdg-open");
+            probe.arg(&target);
+            let mut command = crate::host::wrap(probe);
             command
-                .arg(&target)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
-            let child = crate::host::wrap(command).spawn();
+            let child = command.spawn();
             let mut child = match child {
                 Ok(child) => child,
                 Err(error) => {

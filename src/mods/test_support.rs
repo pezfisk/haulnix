@@ -17,7 +17,7 @@ impl TempDir {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "truckersmp-mods-test-{}-{tag}-{id}",
+            "haulnix-mods-test-{}-{tag}-{id}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&path);

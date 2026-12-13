@@ -33,19 +33,28 @@ impl AppPaths {
             .with_context(|| format!("could not create {}", config_dir.display()))?;
 
         let config_file = config_dir.join("config.json");
-        migrate_file(
-            &config_root.join(LEGACY_APP_DIR).join("config.json"),
-            &config_file,
-        );
+        let data_override = std::env::var_os("HAULNIX_DATA_DIR").map(PathBuf::from);
+        let legacy_data = data_root.join(LEGACY_APP_DIR);
 
-        let data_dir = match std::env::var_os("HAULNIX_DATA_DIR") {
-            Some(path) => PathBuf::from(path),
+        let data_dir = match &data_override {
+            Some(path) => path.clone(),
             None => {
                 let data_dir = data_root.join(APP_DIR);
-                migrate_directory(&data_root.join(LEGACY_APP_DIR), &data_dir);
+                migrate_directory(&legacy_data, &data_dir);
                 data_dir
             }
         };
+
+        // The configuration may point at the old data directory (client
+        // directory or Proton prefix overrides), so move those paths too.
+        let rewrite = (data_override.is_none() && data_dir.is_dir())
+            .then_some((legacy_data.as_path(), data_dir.as_path()));
+        migrate_file(
+            &config_root.join(LEGACY_APP_DIR).join("config.json"),
+            &config_file,
+            rewrite,
+        );
+        remove_legacy_helpers(&data_dir);
 
         let log_dir = data_dir.join("logs");
         let mod_dir = std::env::var_os("HAULNIX_MOD_DIR")
@@ -76,30 +85,53 @@ fn data_root() -> Result<PathBuf> {
     dirs::data_dir().context("could not determine the user data directory")
 }
 
-/// Copy a configuration left behind by a pre-0.2.0 installation. Copying
-/// rather than moving keeps the old version usable if the user goes back.
-fn migrate_file(legacy: &Path, destination: &Path) {
+/// Copy a configuration left behind by a pre-0.2.0 installation and rewrite
+/// paths that pointed into the old data directory. Copying rather than moving
+/// keeps the old version usable if the user goes back.
+fn migrate_file(legacy: &Path, destination: &Path, rewrite: Option<(&Path, &Path)>) {
     if destination.exists() || !legacy.is_file() {
         return;
     }
-    if fs::copy(legacy, destination).is_ok() {
+    let Ok(text) = fs::read_to_string(legacy) else {
+        return;
+    };
+    let text = match rewrite {
+        Some((old, new)) => {
+            let (old, new) = (old.to_string_lossy(), new.to_string_lossy());
+            text.replace(old.as_ref(), new.as_ref())
+        }
+        None => text,
+    };
+    if crate::util::write_atomic(destination, text.as_bytes()).is_ok() {
         eprintln!("note: migrated the configuration from {}", legacy.display());
     }
 }
 
 /// Move a data directory written by a pre-0.2.0 installation. A rename is
-/// cheap even for a multi-gigabyte client directory; if it fails the old
-/// directory is simply left in place and the new one starts empty.
+/// cheap even for a multi-gigabyte client directory; a failure is reported
+/// and leaves the old directory in place.
 fn migrate_directory(legacy: &Path, destination: &Path) {
     if destination.exists() || !legacy.is_dir() {
         return;
     }
-    if fs::rename(legacy, destination).is_ok() {
-        eprintln!(
+    match fs::rename(legacy, destination) {
+        Ok(()) => eprintln!(
             "note: moved the data directory from {} to {}",
             legacy.display(),
             destination.display()
-        );
+        ),
+        Err(error) => eprintln!(
+            "warning: could not move {} to {}: {error}; the old directory is left in place",
+            legacy.display(),
+            destination.display()
+        ),
+    }
+}
+
+/// Remove helper executables written under their pre-0.2.0 names.
+fn remove_legacy_helpers(data_dir: &Path) {
+    for name in ["truckersmp-inject.exe", "truckersmp-flatpak-helper.sh"] {
+        let _ = fs::remove_file(data_dir.join("bin").join(name));
     }
 }
 
@@ -257,7 +289,7 @@ fn unique_backup_path(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, migrate_directory, migrate_file};
+    use super::{Config, migrate_directory, migrate_file, remove_legacy_helpers};
     use crate::model::{Game, Rendering};
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -382,7 +414,7 @@ mod tests {
             .expect("create destination dir");
         fs::write(&legacy, "{\"game\":\"ats\"}").expect("write legacy config");
 
-        migrate_file(&legacy, &destination);
+        migrate_file(&legacy, &destination, None);
 
         assert_eq!(
             fs::read_to_string(&destination).expect("read migrated config"),
@@ -424,7 +456,7 @@ mod tests {
         fs::write(&legacy_file, "old").expect("write legacy config");
         fs::write(&destination_file, "current").expect("write current config");
 
-        migrate_file(&legacy_file, &destination_file);
+        migrate_file(&legacy_file, &destination_file, None);
         assert_eq!(
             fs::read_to_string(&destination_file).expect("read current config"),
             "current"
@@ -439,6 +471,45 @@ mod tests {
 
         assert!(legacy_dir.is_dir(), "the legacy directory is kept");
         assert!(destination_dir.join("current").is_dir());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rewrites_legacy_data_paths_in_the_migrated_configuration() {
+        let root = test_directory("migrate-paths");
+        let legacy = root.join("legacy.json");
+        let destination = root.join("config.json");
+        let old = root.join("truckersmp-linux");
+        let new = root.join("haulnix");
+        fs::write(
+            &legacy,
+            format!("{{\"prefix_path\":\"{}/prefix\"}}", old.display()),
+        )
+        .expect("write legacy config");
+
+        migrate_file(&legacy, &destination, Some((&old, &new)));
+
+        assert_eq!(
+            fs::read_to_string(&destination).expect("read migrated config"),
+            format!("{{\"prefix_path\":\"{}/prefix\"}}", new.display())
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn removes_helper_executables_written_under_the_old_name() {
+        let root = test_directory("legacy-helpers");
+        let bin = root.join("bin");
+        fs::create_dir_all(&bin).expect("create bin directory");
+        fs::write(bin.join("truckersmp-inject.exe"), "old").expect("write old injector");
+        fs::write(bin.join("truckersmp-flatpak-helper.sh"), "old").expect("write old helper");
+        fs::write(bin.join("haulnix-inject.exe"), "new").expect("write new injector");
+
+        remove_legacy_helpers(&root);
+
+        assert!(!bin.join("truckersmp-inject.exe").exists());
+        assert!(!bin.join("truckersmp-flatpak-helper.sh").exists());
+        assert!(bin.join("haulnix-inject.exe").exists());
         let _ = fs::remove_dir_all(&root);
     }
 }

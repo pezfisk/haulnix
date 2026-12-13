@@ -439,7 +439,8 @@ fn cleanup_staging(mod_dir: &Path) {
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with(".haulnix-staging-")
+        let name = name.to_string_lossy();
+        if (name.starts_with(".haulnix-staging-") || name.starts_with(".truckersmp-linux-staging-"))
             && entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false)
         {
             let _ = fs::remove_dir_all(entry.path());

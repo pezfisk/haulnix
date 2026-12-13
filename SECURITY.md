@@ -5,9 +5,9 @@
 Do not open a public issue for a security problem. Report it privately through
 GitHub: open the repository **Security** tab and choose **Report a
 vulnerability**. That form reaches the maintainer without disclosing the issue
-publicly. Include the launcher version, the output of `haulnix
---check`, the relevant part of `~/.local/share/haulnix/logs/launcher.log`,
-and enough detail to reproduce the problem.
+publicly. Include the launcher version, the output of `haulnix --check`, the
+relevant part of `~/.local/share/haulnix/logs/launcher.log`, and enough detail
+to reproduce the problem.
 
 There is no guaranteed response time, but reports are read and handled as
 quickly as possible. Please allow time for a fix before publishing details.
@@ -28,6 +28,11 @@ be explicit.
   TruckersMP core DLL with `CreateRemoteThread` and `LoadLibraryW`. A replaced
   injector executable or core DLL therefore has the same privileges as the game
   process.
+- When Haulnix runs as a Flatpak, it asks the host to start Steam, Proton,
+  `wineserver` and `xdg-open` through `flatpak-spawn --host`, plus a constant
+  `sh` snippet that checks whether Steam is running. Those processes execute
+  with the user's privileges outside the sandbox, which is why the Flatpak
+  requires the `org.freedesktop.Flatpak` permission.
 - It downloads the TruckersMP client from `update.ets2mp.com` and the
   `download*.ets2mp.com` CDN. Every downloaded client file is verified with its
   published MD5 checksum. MD5 is used only because that is all upstream

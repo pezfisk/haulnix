@@ -244,7 +244,9 @@ fn load_manifest(mod_dir: &Path) -> Option<Manifest> {
         let Ok(text) = fs::read_to_string(path) else {
             continue;
         };
-        let manifest: Manifest = serde_json::from_str(&text).ok()?;
+        let Ok(manifest) = serde_json::from_str::<Manifest>(&text) else {
+            continue;
+        };
         // A newer schema may mean fields we cannot interpret safely. Treat it
         // as absent instead of acting on entries we do not understand.
         return (manifest.version <= MANIFEST_VERSION).then_some(manifest);
@@ -406,7 +408,7 @@ mod tests {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
-            "truckersmp-manifest-{}-{name}-{id}",
+            "haulnix-manifest-{}-{name}-{id}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
@@ -476,6 +478,27 @@ mod tests {
         assert_eq!(loaded.version, 0);
         assert_eq!(loaded.files[0].size, None);
         assert!(manifest_cache(Some(&loaded)).is_empty());
+
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn falls_back_to_the_legacy_manifest_and_replaces_it() {
+        let dir = test_dir("legacy");
+        let legacy = dir.join(".truckersmp-linux-manifest.json");
+        fs::write(
+            &legacy,
+            r#"{"version":3,"synced_at":1,"files":[{"md5":"abc","path":"core.dll"}]}"#,
+        )
+        .unwrap();
+
+        let loaded = load_manifest(&dir).expect("legacy manifest should load");
+        assert_eq!(loaded.files.len(), 1);
+        assert!(legacy.is_file());
+
+        save_manifest(&dir, &loaded).unwrap();
+        assert!(manifest_path(&dir).is_file());
+        assert!(!legacy.exists());
 
         fs::remove_dir_all(&dir).unwrap();
     }

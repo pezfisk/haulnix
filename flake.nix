@@ -31,7 +31,7 @@
           ];
           app = pkgs.rustPlatform.buildRustPackage {
             pname = "haulnix";
-            version = "0.1.0";
+            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;
             src = pkgs.lib.cleanSourceWith {
               src = ./.;
               filter = name: type: let

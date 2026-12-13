@@ -229,6 +229,30 @@ mod tests {
     }
 
     #[test]
+    fn reads_and_replaces_the_legacy_manifest() {
+        let temp = TempDir::new("legacy");
+        let mut manifest = Manifest {
+            version: MANIFEST_VERSION,
+            packages: Vec::new(),
+        };
+        insert(&mut manifest, package("local:old", "old.scs", "abc", 3));
+        let legacy = temp.path().join(".truckersmp-linux-mods.json");
+        fs::write(
+            &legacy,
+            serde_json::to_string_pretty(&manifest).expect("serialize legacy manifest"),
+        )
+        .expect("write legacy manifest");
+
+        let loaded = load(temp.path());
+        assert_eq!(loaded.packages.len(), 1);
+        assert!(!manifest_path(temp.path()).exists());
+
+        save(temp.path(), &loaded).expect("save manifest");
+        assert!(manifest_path(temp.path()).exists());
+        assert!(!legacy.exists());
+    }
+
+    #[test]
     fn round_trips_and_replaces_packages() {
         let temp = TempDir::new("round-trip");
         let mut manifest = Manifest {

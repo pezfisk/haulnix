@@ -12,7 +12,7 @@ cd "$ROOT"
 
 BINARY="haulnix"
 APP_NAME="Haulnix"
-VERSION="${VERSION:-0.2.0}"
+VERSION="${VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)}"
 DIST="$ROOT/dist"
 TOOLS="$ROOT/.appimage-tools"
 APPDIR="$ROOT/AppDir"

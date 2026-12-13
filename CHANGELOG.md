@@ -16,9 +16,12 @@ The project is now Haulnix. The Flatpak application ID is `dev.invrs.haulnix`.
 ### Changed
 
 - Renamed the project, binary and packages from TruckersMP Linux to Haulnix.
+- The injector, Flatpak helper, launcher log and internal manifest files also
+  use the new name.
 - Configuration and data moved to `~/.config/haulnix` and
   `~/.local/share/haulnix`. Existing configuration, client files and mod
-  manifests are migrated on first start.
+  manifests are migrated on first start; the data directory is moved, not
+  copied, so a 0.1.0 build will not find it afterwards.
 - Environment overrides are now `HAULNIX_DATA_DIR`, `HAULNIX_MOD_DIR`,
   `HAULNIX_CDN_IPS`, `HAULNIX_D3DCOMPILER_URL`, `HAULNIX_FILES_URL`,
   `HAULNIX_DOWNLOAD_URL`, `HAULNIX_API_URL`, `HAULNIX_INJECTOR_EXE` and

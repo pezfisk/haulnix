@@ -245,9 +245,13 @@ is configured.
 A Flatpak build keeps the UI and file access inside the sandbox and runs Steam,
 Proton, `wineserver`, `flatpak` and `xdg-open` on the host through
 `flatpak-spawn`, so native and Flatpak Steam behave as they do without a
-sandbox. It needs the `org.freedesktop.Flatpak` D-Bus permission and read/write
-access to the Steam directories. Its data stays in `~/.local/share/haulnix`, so
-the host can reach the client, injector and prefix.
+sandbox. The sandbox needs the `org.freedesktop.Flatpak` D-Bus permission,
+read/write access to `~/.local/share/haulnix` and to the Steam directories
+(including `~/.var/app/com.valvesoftware.Steam`, which `--filesystem=home`
+does not cover), and read/write access to any game library outside the home
+directory, such as `/mnt` or `/run/media`. Settings live in the Flatpak's own
+`~/.var/app/dev.invrs.haulnix/config` directory; data stays in
+`~/.local/share/haulnix` so the host can reach the client, injector and prefix.
 
 ## How it works
 
