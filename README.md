@@ -240,6 +240,15 @@ helper detects login from Steam's connection log, `loginusers.vdf`, and
 per-user configuration, with a bounded grace period only when automatic login
 is configured.
 
+### Haulnix as a Flatpak
+
+A Flatpak build keeps the UI and file access inside the sandbox and runs Steam,
+Proton, `wineserver`, `flatpak` and `xdg-open` on the host through
+`flatpak-spawn`, so native and Flatpak Steam behave as they do without a
+sandbox. It needs the `org.freedesktop.Flatpak` D-Bus permission and read/write
+access to the Steam directories. Its data stays in `~/.local/share/haulnix`, so
+the host can reach the client, injector and prefix.
+
 ## How it works
 
 1. Steam is located through `libraryfolders.vdf`; each library is searched for

@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use crate::model::Game;
 
@@ -664,6 +665,9 @@ fn vdf_tokens(line: &str) -> Vec<String> {
 }
 
 pub fn steam_running() -> bool {
+    if crate::host::is_flatpak() {
+        return host_steam_running();
+    }
     let Ok(entries) = fs::read_dir("/proc") else {
         return false;
     };
@@ -681,6 +685,31 @@ pub fn steam_running() -> bool {
         }
     }
     false
+}
+
+/// The sandbox only sees its own processes, so ask the host to scan `/proc`.
+fn host_steam_running() -> bool {
+    const SCRIPT: &str = r#"
+for comm in /proc/[0-9]*/comm; do
+    [ -r "$comm" ] || continue
+    IFS= read -r name < "$comm" 2>/dev/null || true
+    if [ "$name" = "steam" ]; then
+        exit 0
+    fi
+done
+exit 1
+"#;
+    let mut command = Command::new("sh");
+    command
+        .arg("-c")
+        .arg(SCRIPT)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    crate::host::wrap(command)
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
 }
 
 #[cfg(test)]

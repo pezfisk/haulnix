@@ -26,7 +26,7 @@ impl AppPaths {
     pub fn new() -> Result<Self> {
         let config_root =
             dirs::config_dir().context("could not determine the user configuration directory")?;
-        let data_root = dirs::data_dir().context("could not determine the user data directory")?;
+        let data_root = data_root()?;
 
         let config_dir = config_root.join(APP_DIR);
         fs::create_dir_all(&config_dir)
@@ -63,6 +63,17 @@ impl AppPaths {
             injector: data_dir.join("bin").join("haulnix-inject.exe"),
         })
     }
+}
+
+/// The host-visible data root. Flatpak redirects `XDG_DATA_HOME` into
+/// `~/.var/app/<id>/data`, which a Proton process started on the host cannot
+/// see, so a sandboxed launcher stores its files in the real home instead.
+fn data_root() -> Result<PathBuf> {
+    if crate::host::is_flatpak() {
+        let home = dirs::home_dir().context("could not determine the home directory")?;
+        return Ok(home.join(".local").join("share"));
+    }
+    dirs::data_dir().context("could not determine the user data directory")
 }
 
 /// Copy a configuration left behind by a pre-0.2.0 installation. Copying

@@ -457,8 +457,9 @@ impl AppUi {
         self.open_with_xdg(std::ffi::OsString::from(url), url.to_string());
     }
 
-    /// Hand a URL or folder to `xdg-open` without inheriting the launcher's
-    /// stdio and without blocking the UI while the helper runs.
+    /// Hand a URL or folder to `xdg-open` (on the host inside Flatpak) without
+    /// inheriting the launcher's stdio and without blocking the UI while the
+    /// helper runs.
     fn open_with_xdg(&self, target: std::ffi::OsString, label: String) {
         let paths = self.shared.paths.clone();
         let tx = self.tx.clone();
@@ -467,12 +468,13 @@ impl AppUi {
                 util::log_line(&paths, &message);
                 let _ = tx.send(Event::Log(message));
             };
-            let child = Command::new("xdg-open")
+            let mut command = Command::new("xdg-open");
+            command
                 .arg(&target)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
+                .stderr(Stdio::null());
+            let child = crate::host::wrap(command).spawn();
             let mut child = match child {
                 Ok(child) => child,
                 Err(error) => {

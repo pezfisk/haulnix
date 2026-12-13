@@ -30,6 +30,8 @@ The project is now Haulnix. The Flatpak application ID is `dev.invrs.haulnix`.
 ### Added
 
 - AppStream metadata for software centers and Flathub.
+- Host command delegation for a sandboxed Flatpak build: Steam, Proton,
+  `wineserver`, `flatpak` and `xdg-open` run on the host through `flatpak-spawn`.
 
 ## [0.1.0] - 2026-12-12
 

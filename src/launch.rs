@@ -178,7 +178,7 @@ fn initialize_prefix(options: &LaunchOptions) -> Result<()> {
     launch_environment(options).apply(&mut command);
     // Do not load the game overlay into wineboot.
     command.env_remove("LD_PRELOAD");
-    let status = command
+    let status = crate::host::wrap(command)
         .status()
         .context("could not run wineboot to initialize the Proton prefix")?;
     if !status.success() {
@@ -369,8 +369,9 @@ fn build_flatpak_command(options: &LaunchOptions, injector: &Path) -> Result<Com
 /// Stop the running Flatpak Steam client. The launcher starts it again inside
 /// the sandbox where the game will run.
 pub fn stop_flatpak_steam() {
-    let killed = Command::new("flatpak")
-        .args(["kill", FLATPAK_APP_ID])
+    let mut command = Command::new("flatpak");
+    command.args(["kill", FLATPAK_APP_ID]);
+    let killed = crate::host::wrap(command)
         .status()
         .map(|status| status.success())
         .unwrap_or(false);
@@ -424,16 +425,23 @@ pub fn build_command(options: &LaunchOptions, injector: &Path) -> Result<Command
     fs::create_dir_all(&prefix)
         .with_context(|| format!("could not create the Proton prefix at {}", prefix.display()))?;
 
-    if options.flatpak {
-        return build_flatpak_command(options, injector);
-    }
+    launch_command(options, injector)
+}
 
-    let arguments = proton_arguments(options, injector)?;
-
-    let mut command = Command::new(&options.proton.executable);
-    command.args(&arguments).current_dir(&options.game_dir);
-    launch_environment(options).apply(&mut command);
-    Ok(command)
+/// The command that starts the game without the file checks `build_command`
+/// performs, so `--dry-run` can print a command even when files are missing.
+fn launch_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
+    let command = if options.flatpak {
+        build_flatpak_command(options, injector)?
+    } else {
+        let mut command = Command::new(&options.proton.executable);
+        command
+            .args(&proton_arguments(options, injector)?)
+            .current_dir(&options.game_dir);
+        launch_environment(options).apply(&mut command);
+        command
+    };
+    Ok(crate::host::wrap(command))
 }
 
 pub fn spawn(command: &mut Command) -> Result<Child> {
@@ -443,14 +451,13 @@ pub fn spawn(command: &mut Command) -> Result<Child> {
 }
 
 pub fn describe(options: &LaunchOptions, injector: &Path) -> Result<String> {
-    if options.flatpak {
-        let helper = flatpak_helper_path(injector);
-        let mut parts = vec!["flatpak".to_string()];
-        parts.extend(flatpak_arguments(options, injector, &helper)?);
-        return Ok(shell_words::join(parts));
-    }
-    let mut parts = vec![options.proton.executable.to_string_lossy().to_string()];
-    parts.extend(proton_arguments(options, injector)?);
+    let command = launch_command(options, injector)?;
+    let mut parts = vec![command.get_program().to_string_lossy().into_owned()];
+    parts.extend(
+        command
+            .get_args()
+            .map(|argument| argument.to_string_lossy().into_owned()),
+    );
     Ok(shell_words::join(parts))
 }
 
@@ -465,11 +472,12 @@ pub fn kill_wine(options: &LaunchOptions) -> bool {
         if !candidate.is_file() {
             continue;
         }
-        let status = Command::new(candidate)
+        let mut command = Command::new(candidate);
+        command
             .arg("-k")
             .env("WINEPREFIX", prefix.join("pfx"))
-            .env("STEAM_COMPAT_DATA_PATH", &prefix)
-            .status();
+            .env("STEAM_COMPAT_DATA_PATH", &prefix);
+        let status = crate::host::wrap(command).status();
         if matches!(status, Ok(status) if status.success()) {
             return true;
         }

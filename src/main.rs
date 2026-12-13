@@ -1,6 +1,7 @@
 mod cli;
 mod config;
 mod detect;
+mod host;
 mod launch;
 mod lock;
 mod model;

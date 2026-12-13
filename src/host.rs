@@ -1,0 +1,118 @@
+//! Running commands outside a Flatpak sandbox.
+//!
+//! A Flatpak build of the launcher cannot start Proton, `flatpak` or
+//! `xdg-open` itself: those live on the host, and a process started inside the
+//! sandbox cannot reach the host Steam client's IPC. `flatpak-spawn --host`
+//! runs a command through the Flatpak portal instead. Outside Flatpak the
+//! commands are left untouched.
+
+use std::ffi::OsString;
+use std::path::Path;
+use std::process::Command;
+
+/// Written by Flatpak into every application sandbox.
+const FLATPAK_INFO: &str = "/.flatpak-info";
+
+/// Whether the launcher is running inside a Flatpak sandbox.
+pub fn is_flatpak() -> bool {
+    Path::new(FLATPAK_INFO).exists()
+}
+
+/// Move a prepared command to the host when running inside Flatpak.
+///
+/// `flatpak-spawn --host` starts the command with the host session's
+/// environment, so only the variables this command explicitly sets are
+/// forwarded. A variable removed with [`Command::env_remove`] is forwarded as
+/// an empty value, because the portal has no way to unset a host variable.
+pub fn wrap(command: Command) -> Command {
+    if is_flatpak() {
+        host_command(command)
+    } else {
+        command
+    }
+}
+
+/// Build the equivalent `flatpak-spawn --host` command. Kept separate from
+/// [`wrap`] so the argument construction is testable without a Flatpak
+/// sandbox.
+fn host_command(command: Command) -> Command {
+    let mut host = Command::new("flatpak-spawn");
+    host.arg("--host");
+
+    if let Some(directory) = command.get_current_dir() {
+        let mut option = OsString::from("--directory=");
+        option.push(directory);
+        host.arg(option);
+    }
+
+    for (name, value) in command.get_envs() {
+        let mut option = OsString::from("--env=");
+        option.push(name);
+        option.push("=");
+        if let Some(value) = value {
+            option.push(value);
+        }
+        host.arg(option);
+    }
+
+    host.arg("--");
+    host.arg(command.get_program());
+    host.args(command.get_args());
+    host
+}
+
+#[cfg(test)]
+mod tests {
+    use super::host_command;
+    use std::process::Command;
+
+    fn arguments(command: &Command) -> Vec<String> {
+        command
+            .get_args()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn wraps_program_working_directory_and_arguments() {
+        let mut command = Command::new("proton");
+        command.args(["run", "game.exe"]).current_dir("/games/ets2");
+
+        let host = host_command(command);
+
+        assert_eq!(host.get_program(), "flatpak-spawn");
+        let arguments = arguments(&host);
+        assert_eq!(arguments[0], "--host");
+        assert!(arguments.contains(&"--directory=/games/ets2".to_string()));
+        let separator = arguments
+            .iter()
+            .position(|argument| argument == "--")
+            .expect("command separator");
+        assert_eq!(&arguments[separator + 1..], ["proton", "run", "game.exe"]);
+    }
+
+    #[test]
+    fn forwards_set_and_removed_environment_variables() {
+        let mut command = Command::new("proton");
+        command.env("SteamAppId", "227300");
+        command.env_remove("LD_PRELOAD");
+
+        let host = host_command(command);
+
+        let arguments = arguments(&host);
+        assert!(arguments.contains(&"--env=SteamAppId=227300".to_string()));
+        assert!(arguments.contains(&"--env=LD_PRELOAD=".to_string()));
+    }
+
+    #[test]
+    fn omits_the_working_directory_when_unset() {
+        let host = host_command(Command::new("flatpak"));
+
+        let arguments = arguments(&host);
+        assert!(
+            !arguments
+                .iter()
+                .any(|argument| argument.starts_with("--directory="))
+        );
+    }
+}
