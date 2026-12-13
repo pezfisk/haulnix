@@ -8,6 +8,7 @@
 *.AppImage
 /.appimage-build
 /flatpak/build-dir
+/.flatpak-builder
 
 __pycache__/
 /.makepkg/
