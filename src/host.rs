@@ -7,7 +7,7 @@
 //! commands are left untouched.
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Written by Flatpak into every application sandbox.
@@ -72,6 +72,28 @@ fn host_command(command: Command) -> Command {
     host.arg(command.get_program());
     host.args(command.get_args());
     host
+}
+
+/// Find an executable on the host, not inside the Flatpak sandbox. The sandbox
+/// PATH is not the host PATH, so the portal is asked when running in Flatpak.
+pub fn find_host_program(name: &str) -> Option<PathBuf> {
+    if is_flatpak() {
+        let output = Command::new("flatpak-spawn")
+            .args(["--host", "--", "sh", "-c", "command -v \"$1\"", "sh", name])
+            .output()
+            .ok()?;
+        let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        return (output.status.success() && !path.is_empty()).then(|| PathBuf::from(path));
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|directory| directory.join(name))
+        .find(|candidate| {
+            use std::os::unix::fs::PermissionsExt;
+            candidate.metadata().is_ok_and(|metadata| {
+                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+            })
+        })
 }
 
 #[cfg(test)]

@@ -164,11 +164,29 @@ pub fn ensure_native_d3dcompiler(options: &LaunchOptions, cache_dir: &Path) -> R
     Ok(())
 }
 
+/// Run Proton through NixOS's `steam-run` FHS when the host provides it.
+///
+/// Steam's NixOS package keeps Proton inside an FHS environment because a bare
+/// NixOS host has no `/usr/lib/libfreetype.so.6`; Wine then cannot load
+/// FreeType and the game fails to start. Other distributions run Proton
+/// directly, and inside Flatpak Steam the Steam sandbox provides the libraries.
+fn proton_command(proton: &Path, steam_run: Option<&Path>) -> Command {
+    match steam_run {
+        Some(steam_run) => {
+            let mut command = Command::new(steam_run);
+            command.arg(proton);
+            command
+        }
+        None => Command::new(proton),
+    }
+}
+
 fn initialize_prefix(options: &LaunchOptions) -> Result<()> {
     let prefix = prefix_parent(&options.prefix);
     fs::create_dir_all(&prefix)
         .with_context(|| format!("could not create {}", prefix.display()))?;
-    let mut proton = Command::new(&options.proton.executable);
+    let steam_run = crate::host::find_host_program("steam-run");
+    let mut proton = proton_command(&options.proton.executable, steam_run.as_deref());
     proton
         .args(["run", "wineboot"])
         .current_dir(&options.game_dir);
@@ -459,7 +477,8 @@ fn launch_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
 }
 
 fn native_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
-    let mut command = Command::new(&options.proton.executable);
+    let steam_run = crate::host::find_host_program("steam-run");
+    let mut command = proton_command(&options.proton.executable, steam_run.as_deref());
     command
         .args(&proton_arguments(options, injector)?)
         .current_dir(&options.game_dir);
@@ -518,7 +537,7 @@ pub fn kill_wine(options: &LaunchOptions) -> bool {
 mod tests {
     use super::{
         FLATPAK_HELPER, LaunchOptions, flatpak_arguments, is_pe64, launch_environment,
-        prefix_parent, wine_path,
+        prefix_parent, proton_command, wine_path,
     };
     use crate::detect::Proton;
     use crate::model::{Game, Rendering};
@@ -698,5 +717,17 @@ mod tests {
         drop(file);
         assert!(!is_pe64(&path));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn runs_proton_through_steam_run_when_available() {
+        let proton = Path::new("/tmp/proton/proton");
+        let direct = proton_command(proton, None);
+        assert_eq!(direct.get_program(), proton);
+
+        let wrapped = proton_command(proton, Some(Path::new("/nix/store/steam-run")));
+        assert_eq!(wrapped.get_program(), "/nix/store/steam-run");
+        let arguments: Vec<_> = wrapped.get_args().collect();
+        assert_eq!(arguments, [proton.as_os_str()]);
     }
 }
