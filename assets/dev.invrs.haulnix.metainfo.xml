@@ -60,6 +60,25 @@
 
   <content_rating type="oars-1.1"/>
 
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/pezfisk/haulnix/v0.2.0/assets/screenshot1.png</image>
+      <caption>Home dashboard with one-click Install &amp; Play and live server status</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/pezfisk/haulnix/v0.2.0/assets/screenshot2.png</image>
+      <caption>Server browser with live player counts and per-game filters</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/pezfisk/haulnix/v0.2.0/assets/screenshot3.png</image>
+      <caption>Mods page for installing .scs, .zip and multi-part .7z packages</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/pezfisk/haulnix/v0.2.0/assets/screenshot4.png</image>
+      <caption>Settings for game paths, Proton runtime and rendering backend</caption>
+    </screenshot>
+  </screenshots>
+
   <releases>
     <release version="0.2.0" date="2026-12-13">
       <description>
