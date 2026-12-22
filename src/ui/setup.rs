@@ -10,6 +10,7 @@ use slint::{ModelRc, VecModel};
 
 use crate::detect;
 
+use super::state::{configured_proton, detected_install, selected_steam_root};
 use super::*;
 
 const FLATHUB_STEAM_URL: &str = "https://flathub.org/apps/com.valvesoftware.Steam";
@@ -29,7 +30,7 @@ pub(super) enum SetupStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct SetupStepData {
     pub id: &'static str,
-    pub title: String,
+    pub title: &'static str,
     pub description: String,
     pub status: SetupStatus,
     pub action_label: &'static str,
@@ -65,14 +66,14 @@ pub(super) struct SetupSnapshot {
 
 fn step(
     id: &'static str,
-    title: &str,
+    title: &'static str,
     description: impl Into<String>,
     status: SetupStatus,
     action_label: &'static str,
 ) -> SetupStepData {
     SetupStepData {
         id,
-        title: title.to_string(),
+        title,
         description: description.into(),
         status,
         action_label,
@@ -90,44 +91,34 @@ struct OsRelease {
 }
 
 fn parse_os_release(text: &str) -> OsRelease {
-    let mut id = String::new();
-    let mut id_like = String::new();
-    let mut name = String::new();
-    let mut pretty_name = String::new();
+    let mut release = OsRelease::default();
     for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else {
+        let Some((key, value)) = line.trim().split_once('=') else {
             continue;
         };
-        let value = value
-            .trim()
-            .trim_matches(|ch| ch == '"' || ch == '\'')
-            .to_string();
+        let value = value.trim().trim_matches(|ch| ch == '"' || ch == '\'');
         match key.trim() {
-            "ID" => id = value.to_ascii_lowercase(),
-            "ID_LIKE" => id_like = value.to_ascii_lowercase(),
-            "NAME" => name = value,
-            "PRETTY_NAME" => pretty_name = value,
+            "ID" => release.id = value.to_ascii_lowercase(),
+            "ID_LIKE" => {
+                release.id_like = value
+                    .to_ascii_lowercase()
+                    .split_whitespace()
+                    .map(str::to_string)
+                    .collect();
+            }
+            "NAME" if release.pretty_name.is_empty() => release.pretty_name = value.to_string(),
+            "PRETTY_NAME" => release.pretty_name = value.to_string(),
             _ => {}
         }
     }
-    if pretty_name.is_empty() {
-        pretty_name = if !name.is_empty() {
-            name
-        } else if !id.is_empty() {
-            id.clone()
-        } else {
+    if release.pretty_name.is_empty() {
+        release.pretty_name = if release.id.is_empty() {
             "your Linux distribution".to_string()
+        } else {
+            release.id.clone()
         };
     }
-    OsRelease {
-        id,
-        id_like: id_like.split_whitespace().map(str::to_string).collect(),
-        pretty_name,
-    }
+    release
 }
 
 fn steam_install_guide_for(
@@ -136,12 +127,8 @@ fn steam_install_guide_for(
     pretty_name: &str,
     store_available: bool,
 ) -> SteamInstallGuide {
-    let mut ids: Vec<&str> = Vec::new();
-    if !id.is_empty() {
-        ids.push(id);
-    }
-    ids.extend(id_like.iter().map(String::as_str));
-    let has = |token: &str| ids.contains(&token);
+    let has = |token: &str| id == token || id_like.iter().any(|item| item == token);
+    let has_any = |tokens: &[&str]| tokens.iter().any(|token| has(token));
 
     let (instructions, command) = if has("nixos") {
         (
@@ -171,35 +158,37 @@ fn steam_install_guide_for(
             ),
             "sudo dnf install steam".to_string(),
         )
-    } else if has("silverblue") || has("kinoite") || has("bluefin") || has("aurora") {
+    } else if has_any(&["silverblue", "kinoite", "bluefin", "aurora"]) {
         (
             format!(
                 "Detected {pretty_name}. This image is immutable; install Steam as a Flatpak from Flathub using the button or command below."
             ),
             FLATPAK_STEAM_COMMAND.to_string(),
         )
-    } else if has("arch")
-        || has("manjaro")
-        || has("endeavouros")
-        || has("cachyos")
-        || has("garuda")
-        || has("artix")
-    {
+    } else if has_any(&[
+        "arch",
+        "manjaro",
+        "endeavouros",
+        "cachyos",
+        "garuda",
+        "artix",
+    ]) {
         (
             format!(
                 "Detected {pretty_name}. Enable the [multilib] repository in /etc/pacman.conf first, then install Steam with pacman. You can also use the Flatpak from Flathub."
             ),
             "sudo pacman -S steam".to_string(),
         )
-    } else if has("debian")
-        || has("ubuntu")
-        || has("linuxmint")
-        || has("pop")
-        || has("elementary")
-        || has("zorin")
-        || has("kali")
-        || has("raspbian")
-    {
+    } else if has_any(&[
+        "debian",
+        "ubuntu",
+        "linuxmint",
+        "pop",
+        "elementary",
+        "zorin",
+        "kali",
+        "raspbian",
+    ]) {
         (
             format!(
                 "Detected {pretty_name}. Install Steam with apt; on Debian steam-installer is in contrib and on Ubuntu it is in multiverse, so enable that repository first if apt cannot find it. You can also use the Flatpak from Flathub."
@@ -215,13 +204,14 @@ fn steam_install_guide_for(
             "sudo dnf install https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm && sudo dnf install steam"
                 .to_string(),
         )
-    } else if has("opensuse")
-        || has("opensuse-tumbleweed")
-        || has("opensuse-leap")
-        || has("suse")
-        || has("sles")
-        || has("sled")
-    {
+    } else if has_any(&[
+        "opensuse",
+        "opensuse-tumbleweed",
+        "opensuse-leap",
+        "suse",
+        "sles",
+        "sled",
+    ]) {
         (
             format!(
                 "Detected {pretty_name}. Make sure the non-OSS repository is enabled (it is by default on Tumbleweed), then refresh and install Steam with zypper. You can also use the Flatpak from Flathub."
@@ -261,6 +251,16 @@ fn software_store_program() -> Option<&'static str> {
     })
 }
 
+/// Build a detached command with silent standard streams, wrapped for Flatpak.
+fn quiet_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    crate::host::wrap(command)
+}
+
 /// Whether a default GUI handler accepts Flathub's `flatpak+https` links.
 fn has_flatpak_uri_handler() -> bool {
     [
@@ -276,8 +276,7 @@ fn has_flatpak_uri_handler() -> bool {
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
-            .ok()
-            .is_some_and(|output| {
+            .is_ok_and(|output| {
                 output.status.success()
                     && !String::from_utf8_lossy(&output.stdout).trim().is_empty()
             })
@@ -397,22 +396,17 @@ pub(super) fn build_steps(snapshot: &SetupSnapshot) -> Vec<SetupStepData> {
         }
     };
 
+    let game_step =
+        |description, status, action_label| step("game", "Game", description, status, action_label);
     let game = if snapshot.game_ready {
+        let installed = format!("{} is installed", snapshot.game_name);
         let description = match &snapshot.game_path {
-            Some(path) => format!(
-                "{} is installed at {path} with its Windows build.",
-                snapshot.game_name
-            ),
-            None => format!(
-                "{} is installed with its Windows build.",
-                snapshot.game_name
-            ),
+            Some(path) => format!("{installed} at {path} with its Windows build."),
+            None => format!("{installed} with its Windows build."),
         };
-        step("game", "Game", description, SetupStatus::Done, "")
+        game_step(description, SetupStatus::Done, "")
     } else if snapshot.game_path.is_some() {
-        step(
-            "game",
-            "Game",
+        game_step(
             format!(
                 "{} was found, but its Windows build (bin/win_x64) is missing. In Steam, open the game's Properties → Compatibility, enable Steam Play, and start the game once so Steam downloads the Windows files.",
                 snapshot.game_name
@@ -421,9 +415,7 @@ pub(super) fn build_steps(snapshot: &SetupSnapshot) -> Vec<SetupStepData> {
             "Open Settings",
         )
     } else {
-        step(
-            "game",
-            "Game",
+        game_step(
             format!(
                 "{} was not found in any Steam library. Install the game through Steam, or point Haulnix at its folder in Settings.",
                 snapshot.game_name
@@ -433,73 +425,67 @@ pub(super) fn build_steps(snapshot: &SetupSnapshot) -> Vec<SetupStepData> {
         )
     };
 
+    let proton_step = |description: String, status, action_label| {
+        step("proton", "Proton", description, status, action_label)
+    };
     let proton = match &snapshot.proton_name {
-        Some(name) if snapshot.proton_major >= 11 => step(
-            "proton",
-            "Proton",
+        Some(name) if snapshot.proton_major >= 11 => proton_step(
             format!(
                 "{name} is selected, but Proton 11+ has known Steam IPC problems with TruckersMP. Choose a Proton 9 or 8 installation in Settings."
             ),
             SetupStatus::Warning,
             "Open Settings",
         ),
-        Some(name) => step(
-            "proton",
-            "Proton",
+        Some(name) => proton_step(
             format!(
                 "{name} will be used. Proton 9 or 8 is recommended for TruckersMP; you can pick another build in Settings."
             ),
             SetupStatus::Done,
             "",
         ),
-        None => step(
-            "proton",
-            "Proton",
-            "No Proton runtime was found. In Steam, open Settings → Compatibility to install Proton 9.0 (or install it from your library tools), then press Recheck.",
+        None => proton_step(
+            "No Proton runtime was found. In Steam, open Settings → Compatibility to install Proton 9.0 (or install it from your library tools), then press Recheck.".to_string(),
             SetupStatus::Pending,
             "",
         ),
     };
 
-    let client = match snapshot.mod_state {
-        ModState::UpToDate => step(
+    let client_step = |description: &str, status, action_label| {
+        step(
             "client",
             "TruckersMP client",
+            description,
+            status,
+            action_label,
+        )
+    };
+    let client = match snapshot.mod_state {
+        ModState::UpToDate => client_step(
             "The official TruckersMP client files are installed and up to date.",
             SetupStatus::Done,
             "",
         ),
-        ModState::UpdateAvailable => step(
-            "client",
-            "TruckersMP client",
+        ModState::UpdateAvailable => client_step(
             "A newer TruckersMP client is available. Update it now so you join with the version whose files match the servers.",
             SetupStatus::Pending,
             "Update client",
         ),
-        ModState::Missing => step(
-            "client",
-            "TruckersMP client",
+        ModState::Missing => client_step(
             "Install the official TruckersMP client files. Haulnix downloads them and verifies every file with its published checksum.",
             SetupStatus::Pending,
             "Install client",
         ),
-        ModState::Checking => step(
-            "client",
-            "TruckersMP client",
+        ModState::Checking => client_step(
             "Checking the installed TruckersMP client files against the official manifest…",
             SetupStatus::Pending,
             "",
         ),
-        ModState::Unknown if snapshot.mod_ready => step(
-            "client",
-            "TruckersMP client",
+        ModState::Unknown if snapshot.mod_ready => client_step(
             "Client files are installed, but they have not been verified yet. Verify them now to finish setup.",
             SetupStatus::Pending,
             "Verify client files",
         ),
-        ModState::Unknown => step(
-            "client",
-            "TruckersMP client",
+        ModState::Unknown => client_step(
             "The TruckersMP client is not installed yet. Haulnix downloads the official files and verifies each checksum.",
             SetupStatus::Pending,
             "Install client",
@@ -539,11 +525,8 @@ pub(super) fn build_steps(snapshot: &SetupSnapshot) -> Vec<SetupStepData> {
 
 /// The prerequisite steps, excluding the final "Ready to play" summary.
 pub(super) fn prerequisite_steps(steps: &[SetupStepData]) -> &[SetupStepData] {
-    let end = steps
-        .iter()
-        .position(|step| step.id == "ready")
-        .unwrap_or(steps.len());
-    &steps[..end]
+    // `build_steps` always appends the final "Ready to play" summary.
+    &steps[..steps.len().saturating_sub(1)]
 }
 
 /// The first prerequisite that is not done, or the final step when everything
@@ -563,29 +546,9 @@ impl AppUi {
         let config = self.config();
         let detection = self.detection.borrow();
         let game = config.game;
-        let install = config
-            .game_path(game)
-            .map(|path| detect::inspect_game_dir(game, path))
-            .or_else(|| detection.game(game).cloned());
-        let proton = match &config.proton_path {
-            Some(path) => detection
-                .proton_by_path(path)
-                .map(|index| detection.protons[index].clone())
-                .or_else(|| detect::proton_from_directory(path)),
-            None => None,
-        }
-        .or_else(|| {
-            detection
-                .default_proton_index()
-                .map(|index| detection.protons[index].clone())
-        });
-
-        let selected_root = detection.steam.as_ref().map(|steam| {
-            install
-                .as_ref()
-                .map(|install| steam.root_for_path(&install.path))
-                .unwrap_or_else(|| steam.root.clone())
-        });
+        let install = detected_install(&config, &detection, game);
+        let (_, proton) = configured_proton(&config, &detection);
+        let selected_root = selected_steam_root(&detection, install.as_ref());
         let steam_installed = selected_root.is_none() && steam_client_installed();
         let snapshot = SetupSnapshot {
             steam_location: selected_root
@@ -627,7 +590,7 @@ impl AppUi {
             .iter()
             .map(|step| SetupStep {
                 id: step.id.into(),
-                title: step.title.clone().into(),
+                title: step.title.into(),
                 description: step.description.clone().into(),
                 status: match step.status {
                     SetupStatus::Done => super::SetupStatus::Done,
@@ -684,25 +647,8 @@ impl AppUi {
         self.log("Opening the Flatpak software store or Flathub");
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let run_uri = |target: &str| -> std::io::Result<std::process::ExitStatus> {
-                let mut command = Command::new("xdg-open");
-                command
-                    .arg(target)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null());
-                let mut command = crate::host::wrap(command);
-                command.spawn()?.wait()
-            };
-            let run_program = |program: &str| -> std::io::Result<()> {
-                let mut command = Command::new(program);
-                command
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null());
-                let mut command = crate::host::wrap(command);
-                command.spawn()?.wait().map(|_| ())
-            };
+            let run_uri = |target: &str| quiet_command("xdg-open").arg(target).spawn()?.wait();
+            let run_program = |program: &str| quiet_command(program).spawn()?.wait().map(|_| ());
 
             // Flathub's flatpak+https link asks the default GUI package
             // manager (GNOME Software, Discover, Bazaar, ...) to show Steam's
@@ -744,23 +690,13 @@ impl AppUi {
     }
 
     pub(super) fn skip_setup(&self) {
-        if self.config().onboarding_completed {
-            self.ui.set_page(AppPage::Home);
-            return;
-        }
         self.complete_setup("Setup guide skipped; you can reopen it from Home");
         self.ui.set_page(AppPage::Home);
     }
 
     fn complete_setup(&self, message: &str) {
-        let changed = self.with_config_mut(|config| {
-            if config.onboarding_completed {
-                false
-            } else {
-                config.onboarding_completed = true;
-                true
-            }
-        });
+        let changed = self
+            .with_config_mut(|config| !std::mem::replace(&mut config.onboarding_completed, true));
         if changed {
             self.save_config();
             self.log(message);
@@ -773,21 +709,35 @@ impl AppUi {
 mod tests {
     use super::*;
 
-    fn ready_snapshot() -> SetupSnapshot {
+    fn missing_snapshot() -> SetupSnapshot {
         SetupSnapshot {
-            steam_location: Some("/home/me/.local/share/Steam".to_string()),
+            steam_location: None,
             steam_flatpak: false,
-            steam_running: true,
+            steam_running: false,
             steam_installed: false,
             steam_guide: None,
             game_name: "Euro Truck Simulator 2".to_string(),
+            game_ready: false,
+            game_path: None,
+            proton_name: None,
+            proton_major: 0,
+            mod_state: ModState::Missing,
+            mod_ready: false,
+            rendering_gl: false,
+        }
+    }
+
+    fn ready_snapshot() -> SetupSnapshot {
+        SetupSnapshot {
+            steam_location: Some("/home/me/.local/share/Steam".to_string()),
+            steam_running: true,
             game_ready: true,
             game_path: Some("/games/ETS2".to_string()),
             proton_name: Some("Proton 9.0".to_string()),
             proton_major: 9,
             mod_state: ModState::UpToDate,
             mod_ready: true,
-            rendering_gl: false,
+            ..missing_snapshot()
         }
     }
 
@@ -799,16 +749,7 @@ mod tests {
     fn a_ready_installation_passes_every_check() {
         let steps = build_steps(&ready_snapshot());
         assert_eq!(steps.len(), 5);
-        assert_eq!(
-            statuses(&steps),
-            vec![
-                SetupStatus::Done,
-                SetupStatus::Done,
-                SetupStatus::Done,
-                SetupStatus::Done,
-                SetupStatus::Done,
-            ]
-        );
+        assert_eq!(statuses(&steps), vec![SetupStatus::Done; 5]);
         let prerequisites = prerequisite_steps(&steps);
         assert_eq!(prerequisites.len(), 4);
         assert_eq!(first_incomplete_step(&steps), 4);
@@ -824,30 +765,16 @@ mod tests {
             store_available: false,
         };
         let snapshot = SetupSnapshot {
-            steam_location: None,
-            steam_flatpak: false,
-            steam_running: false,
-            steam_installed: false,
             steam_guide: Some(guide),
-            game_name: "Euro Truck Simulator 2".to_string(),
-            game_ready: false,
-            game_path: None,
-            proton_name: None,
-            proton_major: 0,
-            mod_state: ModState::Missing,
-            mod_ready: false,
-            rendering_gl: false,
+            ..missing_snapshot()
         };
         let steps = build_steps(&snapshot);
         assert_eq!(
             statuses(&steps),
-            vec![
-                SetupStatus::Pending,
-                SetupStatus::Pending,
-                SetupStatus::Pending,
-                SetupStatus::Pending,
-                SetupStatus::Warning,
-            ]
+            vec![SetupStatus::Pending; 4]
+                .into_iter()
+                .chain([SetupStatus::Warning])
+                .collect::<Vec<_>>()
         );
         assert_eq!(steps[0].action_label, "Open Flathub");
         assert_eq!(steps[0].secondary_label, "Open steampowered.com");
@@ -871,18 +798,13 @@ mod tests {
     fn missing_windows_build_explains_steam_play() {
         let snapshot = SetupSnapshot {
             steam_location: Some("/steam".to_string()),
-            steam_flatpak: false,
-            steam_running: false,
-            steam_installed: false,
-            steam_guide: None,
             game_name: "American Truck Simulator".to_string(),
-            game_ready: false,
             game_path: Some("/games/ATS".to_string()),
             proton_name: Some("Proton 8.0".to_string()),
             proton_major: 8,
             mod_state: ModState::UpToDate,
             mod_ready: true,
-            rendering_gl: false,
+            ..missing_snapshot()
         };
         let steps = build_steps(&snapshot);
         assert_eq!(steps[1].status, SetupStatus::Pending);
@@ -1022,19 +944,8 @@ mod tests {
     #[test]
     fn installed_steam_without_a_library_is_not_treated_as_missing() {
         let snapshot = SetupSnapshot {
-            steam_location: None,
-            steam_flatpak: false,
-            steam_running: false,
             steam_installed: true,
-            steam_guide: None,
-            game_name: "Euro Truck Simulator 2".to_string(),
-            game_ready: false,
-            game_path: None,
-            proton_name: None,
-            proton_major: 0,
-            mod_state: ModState::Missing,
-            mod_ready: false,
-            rendering_gl: false,
+            ..missing_snapshot()
         };
         let steps = build_steps(&snapshot);
         assert_eq!(steps[0].status, SetupStatus::Pending);
@@ -1061,19 +972,8 @@ mod tests {
             store_available: true,
         };
         let snapshot = SetupSnapshot {
-            steam_location: None,
-            steam_flatpak: false,
-            steam_running: false,
-            steam_installed: false,
             steam_guide: Some(guide),
-            game_name: "Euro Truck Simulator 2".to_string(),
-            game_ready: false,
-            game_path: None,
-            proton_name: None,
-            proton_major: 0,
-            mod_state: ModState::Missing,
-            mod_ready: false,
-            rendering_gl: false,
+            ..missing_snapshot()
         };
         let steps = build_steps(&snapshot);
         assert_eq!(steps[0].action_label, "Open software store");

@@ -15,7 +15,7 @@ use super::*;
 pub(super) const PREFIX_MISSING_NOTICE: &str = "The Proton prefix does not exist yet. Run the game once through Steam, or set a game mod directory in Settings.";
 
 /// The game installation to show: a configured path wins over detection.
-fn detected_install(
+pub(super) fn detected_install(
     config: &Config,
     detection: &detect::Detection,
     game: Game,
@@ -26,8 +26,20 @@ fn detected_install(
         .or_else(|| detection.game(game).cloned())
 }
 
+/// The Steam root that belongs to the selected game installation.
+pub(super) fn selected_steam_root(
+    detection: &detect::Detection,
+    install: Option<&detect::GameInstall>,
+) -> Option<PathBuf> {
+    detection.steam.as_ref().map(|steam| {
+        install
+            .map(|install| steam.root_for_path(&install.path))
+            .unwrap_or_else(|| steam.root.clone())
+    })
+}
+
 /// Resolve the Proton build to show and its index in the detected list.
-fn configured_proton(
+pub(super) fn configured_proton(
     config: &Config,
     detection: &detect::Detection,
 ) -> (Option<usize>, Option<detect::Proton>) {
@@ -199,14 +211,10 @@ impl AppUi {
         self.ui.set_steam_running(detection.steam_running);
         // Flatpak Steam is started by the launcher itself, so a closed Steam
         // client must not block Play.
-        self.ui
-            .set_steam_can_start(detection.steam.as_ref().is_some_and(|steam| {
-                let root = install
-                    .as_ref()
-                    .map(|install| steam.root_for_path(&install.path))
-                    .unwrap_or_else(|| steam.root.clone());
-                detect::Steam::is_flatpak_root(&root)
-            }));
+        self.ui.set_steam_can_start(
+            selected_steam_root(detection, install)
+                .is_some_and(|root| detect::Steam::is_flatpak_root(&root)),
+        );
     }
 
     /// Fill the Proton picker and its selected index.

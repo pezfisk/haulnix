@@ -2,38 +2,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { SetupStatus, SetupStep } from "../types.slint";
-import { GhostButton, Panel } from "../widgets.slint";
-
-component PrimaryButton inherits Rectangle {
-    in property <string> label: "";
-    in property <bool> active: true;
-    callback clicked();
-
-    height: 32px;
-    width: primary-label.preferred-width + 32px;
-    border-radius: 4px;
-    background: !root.active
-        ? Theme.surface-2
-        : (primary-touch.has-hover ? Theme.accent-soft : Theme.accent);
-    border-width: 1px;
-    border-color: root.active ? Theme.accent : Theme.border;
-    animate background { duration: 120ms; }
-
-    primary-touch := TouchArea {
-        enabled: root.active;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-
-    primary-label := Text {
-        text: root.label;
-        color: root.active ? Theme.on-accent : Theme.faint;
-        font-size: 11px;
-        font-weight: 700;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
+import { GhostButton, Panel, PrimaryButton } from "../widgets.slint";
 
 component SetupStepRow inherits Rectangle {
     in property <int> index: 0;
@@ -161,6 +130,8 @@ component SetupStepDetail inherits VerticalLayout {
         cross-axis-alignment: center;
         PrimaryButton {
             label: root.step.action-label;
+            button-height: 32px;
+            label-padding: 32px;
             active: !root.busy;
             clicked => { root.action(root.step.id); }
         }
@@ -348,7 +319,7 @@ export component SetupPage inherits ScrollView {
                     if root.steps.length > 0 : SetupStepDetail {
                         width: root.width - 328px;
                         step: root.steps[max(0, min(root.steps.length - 1, root.current-step))];
-                        is-last: root.current-step >= root.steps.length - 1;
+                        is-last: root.is-last;
                         complete: root.complete;
                         busy: root.busy;
                         progress: root.progress;
@@ -375,6 +346,8 @@ export component SetupPage inherits ScrollView {
             }
             PrimaryButton {
                 label: root.is-last ? "Finish setup" : "Next";
+                button-height: 32px;
+                label-padding: 32px;
                 clicked => {
                     if root.is-last {
                         root.finish-setup(false);

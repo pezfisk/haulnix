@@ -486,6 +486,39 @@ export component ProtonRow inherits Rectangle {
     }
 }
 
+export component PrimaryButton inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> active: true;
+    in property <length> button-height: 30px;
+    in property <length> label-padding: 28px;
+    callback clicked();
+
+    height: root.button-height;
+    width: primary-label.preferred-width + root.label-padding;
+    border-radius: 4px;
+    background: !root.active
+        ? Theme.surface-2
+        : (primary-touch.has-hover ? Theme.accent-soft : Theme.accent);
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : Theme.border;
+    animate background { duration: 120ms; }
+
+    primary-touch := TouchArea {
+        enabled: root.active;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    primary-label := Text {
+        text: root.label;
+        color: root.active ? Theme.on-accent : Theme.faint;
+        font-size: 11px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 export component Toggle inherits Rectangle {
     in-out property <bool> checked: false;
     callback toggled(bool);
