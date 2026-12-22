@@ -158,6 +158,7 @@ impl AppUi {
             game_mod_dir: &game_mod_dir,
             game_version: game_version.as_deref(),
         });
+        self.game_version.replace(game_version);
         self.apply_remote_info(game);
 
         self.detection.replace(detection);
@@ -440,6 +441,7 @@ impl AppUi {
             game_mod_dir: &location.mod_dir,
             game_version: location.game_version.as_deref(),
         });
+        self.game_version.replace(location.game_version);
     }
 
     /// Build the plain-text summary copied by the Settings troubleshooting
@@ -666,33 +668,43 @@ impl AppUi {
         proton_major: u32,
         steam_running: bool,
     ) -> String {
-        let mut notices = Vec::new();
+        let mut notices: Vec<String> = Vec::new();
         if self.detection.borrow().steam.is_none() {
-            notices.push("Steam was not found. Install Steam and start it once.");
+            notices.push("Steam was not found. Install Steam and start it once.".into());
         }
         if !game_ready {
             notices.push(
-                "The Windows build of the game is missing. Enable Steam Play/Proton for the game in Steam once.",
+                "The Windows build of the game is missing. Enable Steam Play/Proton for the game in Steam once."
+                    .into(),
             );
         }
         if !proton_found && game_ready {
-            notices.push("No Proton runtime was found. Install Proton 9.0 through Steam.");
+            notices.push("No Proton runtime was found. Install Proton 9.0 through Steam.".into());
         }
         if proton_major >= 11 {
             notices.push(
-                "Proton 11+ has known Steam IPC problems with TruckersMP; Proton 9 or 8 is recommended.",
+                "Proton 11+ has known Steam IPC problems with TruckersMP; Proton 9 or 8 is recommended."
+                    .into(),
             );
         }
         if !steam_running && game_ready && !self.ui.get_steam_can_start() {
-            notices.push("Steam is not running. Start Steam and sign in before launching.");
+            notices.push("Steam is not running. Start Steam and sign in before launching.".into());
         }
         if config.rendering == crate::model::Rendering::Gl {
             notices.push(
-                "OpenGL can fail with the current TruckersMP client; Direct3D 11 is recommended.",
+                "OpenGL can fail with the current TruckersMP client; Direct3D 11 is recommended."
+                    .into(),
             );
         }
         if self.mod_state.get() == ModState::UpdateAvailable {
-            notices.push("A newer TruckersMP client is available.");
+            notices.push("A newer TruckersMP client is available.".into());
+        }
+        if let Some(installed) = self.game_version.borrow().as_deref()
+            && let Some(info) = self.remote.borrow().as_ref()
+            && let Some(notice) =
+                version_notice(config.game, installed, info.supported_version(config.game))
+        {
+            notices.push(notice);
         }
         notices.join("   ·   ")
     }
@@ -790,6 +802,62 @@ impl AppUi {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum GameVersionStatus {
+    Compatible,
+    UpdateRequired { branch: String },
+    Outdated,
+}
+
+/// Parse the leading dotted numeric components of a game version, ignoring a
+/// trailing suffix such as `s`.
+fn parse_version_numbers(version: &str) -> Option<Vec<u32>> {
+    let mut parts = Vec::new();
+    for component in version.trim().split('.') {
+        let digits: String = component.chars().take_while(char::is_ascii_digit).collect();
+        if digits.is_empty() {
+            break;
+        }
+        parts.push(digits.parse().ok()?);
+    }
+    (parts.len() >= 2).then_some(parts)
+}
+
+fn trim_trailing_zeros(parts: &mut Vec<u32>) {
+    while parts.len() > 1 && parts.last() == Some(&0) {
+        parts.pop();
+    }
+}
+
+fn compare_game_version(installed: &str, supported: &str) -> Option<GameVersionStatus> {
+    if installed.trim().eq_ignore_ascii_case(supported.trim()) {
+        return Some(GameVersionStatus::Compatible);
+    }
+    let mut installed_parts = parse_version_numbers(installed)?;
+    let mut supported_parts = parse_version_numbers(supported)?;
+    let branch = format!("temporary_{}_{}", supported_parts[0], supported_parts[1]);
+    trim_trailing_zeros(&mut installed_parts);
+    trim_trailing_zeros(&mut supported_parts);
+    match installed_parts.cmp(&supported_parts) {
+        std::cmp::Ordering::Equal => Some(GameVersionStatus::Compatible),
+        std::cmp::Ordering::Greater => Some(GameVersionStatus::UpdateRequired { branch }),
+        std::cmp::Ordering::Less => Some(GameVersionStatus::Outdated),
+    }
+}
+
+fn version_notice(game: Game, installed: &str, supported: &str) -> Option<String> {
+    let name = game.short_name();
+    match compare_game_version(installed, supported)? {
+        GameVersionStatus::Compatible => None,
+        GameVersionStatus::UpdateRequired { branch } => Some(format!(
+            "{name} is version {installed}, but TruckersMP currently supports {supported}. Select the {branch} beta branch in Steam under the game's Properties → Betas until TruckersMP updates."
+        )),
+        GameVersionStatus::Outdated => Some(format!(
+            "{name} is version {installed}, but TruckersMP supports {supported}. Update the game in Steam."
+        )),
+    }
+}
+
 /// Inputs for the copyable diagnostics summary in Settings.
 struct DiagnosticsSnapshot<'a> {
     config: &'a Config,
@@ -832,4 +900,66 @@ fn mod_row(row: &mods::ModSummary) -> (ModTone, String) {
         ModTone::Ok
     };
     (tone, parts.join(" · "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GameVersionStatus, compare_game_version, version_notice};
+    use crate::model::Game;
+
+    #[test]
+    fn compares_game_versions_and_builds_branch_names() {
+        assert_eq!(
+            compare_game_version("1.62.4.2s", "1.62.4.2s"),
+            Some(GameVersionStatus::Compatible)
+        );
+        assert_eq!(
+            compare_game_version("1.62.4.0s", "1.62.4s"),
+            Some(GameVersionStatus::Compatible)
+        );
+        assert_eq!(
+            compare_game_version("1.62.4.2", "1.62.4.2s"),
+            Some(GameVersionStatus::Compatible)
+        );
+        assert_eq!(
+            compare_game_version("1.62.5.0s", "1.62.4.2s"),
+            Some(GameVersionStatus::UpdateRequired {
+                branch: "temporary_1_62".to_string()
+            })
+        );
+        assert_eq!(
+            compare_game_version("1.62.5.0s", "1.62.0.0s"),
+            Some(GameVersionStatus::UpdateRequired {
+                branch: "temporary_1_62".to_string()
+            })
+        );
+        assert_eq!(
+            compare_game_version("1.0.1", "1.0.0"),
+            Some(GameVersionStatus::UpdateRequired {
+                branch: "temporary_1_0".to_string()
+            })
+        );
+        assert_eq!(
+            compare_game_version("1.61.9.0s", "1.62.4.2s"),
+            Some(GameVersionStatus::Outdated)
+        );
+        assert_eq!(compare_game_version("", "1.62.4.2s"), None);
+        assert_eq!(compare_game_version("1.62.4.2s", ""), None);
+        assert_eq!(compare_game_version("unknown", "1.62.4.2s"), None);
+        assert_eq!(compare_game_version("1", "1.62.4.2s"), None);
+    }
+
+    #[test]
+    fn words_version_mismatch_notices() {
+        let newer = version_notice(Game::Ets2, "1.62.5.0s", "1.62.4.2s").unwrap();
+        assert!(newer.contains("ETS2 is version 1.62.5.0s"));
+        assert!(newer.contains("temporary_1_62"));
+
+        let older = version_notice(Game::Ats, "1.61.9.0s", "1.62.4.2s").unwrap();
+        assert!(older.contains("ATS is version 1.61.9.0s"));
+        assert!(older.contains("Update the game in Steam."));
+
+        assert_eq!(version_notice(Game::Ets2, "1.62.4.2s", "1.62.4.2s"), None);
+        assert_eq!(version_notice(Game::Ets2, "", "1.62.4.2s"), None);
+    }
 }

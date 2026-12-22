@@ -35,6 +35,7 @@ selection happen inside the game, exactly as with the official Windows launcher.
 - Optional GameMode, MangoHud and companion-app launcher settings
 - Troubleshooting shortcuts for game/launcher logs and copyable diagnostics
 - Optional single-player launch through the same Proton setup
+- Game-version mismatch warning with the temporary Steam beta branch to use
 - Sensible Linux defaults: Direct3D 11 with Microsoft's native shader compiler
   (required by the current TruckersMP overlay), `-nodstorage` (avoids a common
   Proton crash), and a recommendation for Proton 9/8

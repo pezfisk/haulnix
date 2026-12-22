@@ -258,8 +258,10 @@ impl AppUi {
             let running = detect::steam_running();
             if running != self.ui.get_steam_running() {
                 self.ui.set_steam_running(running);
-                self.refresh_status();
+                // Diagnostics also re-reads the game version, so refresh it
+                // before rebuilding the status notices.
                 self.refresh_diagnostics();
+                self.refresh_status();
             }
         }
     }

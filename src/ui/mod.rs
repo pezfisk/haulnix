@@ -222,6 +222,8 @@ struct AppUi {
     mod_game: Cell<Option<Game>>,
     /// The client directory the current `mod_state` was computed for.
     mod_dir: RefCell<Option<PathBuf>>,
+    /// The game version read from `game.log.txt`, when the game has run.
+    game_version: RefCell<Option<String>>,
     /// The game path `refresh_local` filled in automatically. It is only
     /// persisted when the user actually edits the field.
     settings_game_path_auto: RefCell<Option<String>>,
@@ -291,6 +293,7 @@ pub fn run(game: Option<Game>) -> Result<()> {
         mod_state: Cell::new(ModState::Unknown),
         mod_game: Cell::new(None),
         mod_dir: RefCell::new(None),
+        game_version: RefCell::new(None),
         settings_game_path_auto: RefCell::new(None),
         status_override: RefCell::new(None),
         client_info_requests: RequestTracker::default(),

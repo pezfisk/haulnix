@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   summary for bug reports.
 - **Launch single-player** action on Home that starts the selected game through
   Proton without loading the TruckersMP client or injector.
+- Game-version mismatch notice on Home when the installed ETS2/ATS version
+  differs from the version TruckersMP currently supports, including the Steam
+  beta branch to select when the game is newer.
 - When Steam is missing, the setup guide detects the distribution and shows
   tailored install instructions with a copyable terminal command, opens the
   default package manager through Flathub's `flatpak+https://...flatpakref`
