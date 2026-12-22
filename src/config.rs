@@ -152,6 +152,15 @@ pub struct Config {
     pub rendering: Rendering,
     pub extra_args: String,
     pub enable_overlay: bool,
+    /// Whether the first-run setup guide was completed or skipped. Existing
+    /// configurations written before the guide existed default to `true` so
+    /// upgrades do not reopen it; a brand-new configuration starts at `false`.
+    #[serde(default = "onboarding_completed_for_existing_configs")]
+    pub onboarding_completed: bool,
+}
+
+fn onboarding_completed_for_existing_configs() -> bool {
+    true
 }
 
 impl Default for Config {
@@ -168,6 +177,7 @@ impl Default for Config {
             rendering: Rendering::Dx11,
             extra_args: String::new(),
             enable_overlay: false,
+            onboarding_completed: false,
         }
     }
 }
@@ -343,6 +353,7 @@ mod tests {
             rendering: Rendering::Gl,
             extra_args: "-some-extra-args".to_string(),
             enable_overlay: true,
+            onboarding_completed: true,
         };
 
         config.save(&path).expect("save config");
@@ -354,6 +365,21 @@ mod tests {
             "temporary file was left behind"
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn first_run_opens_the_setup_guide_but_upgrades_do_not() {
+        assert!(!Config::default().onboarding_completed);
+
+        let existing: Config = serde_json::from_str(r#"{"game":"ats"}"#).expect("parse old config");
+        assert!(
+            existing.onboarding_completed,
+            "configurations written before the setup guide should not reopen it"
+        );
+
+        let opted_in: Config = serde_json::from_str(r#"{"onboarding_completed":false}"#)
+            .expect("parse config with the setup guide disabled");
+        assert!(!opted_in.onboarding_completed);
     }
 
     #[test]

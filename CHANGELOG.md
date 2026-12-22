@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- Guided first-run setup wizard covering Steam, the Windows game build, Proton
+  and the TruckersMP client, with per-step actions and a **Setup guide** button
+  on the dashboard to reopen it. Existing configurations are not interrupted by
+  the guide after upgrading.
+- When Steam is missing, the setup guide detects the distribution and shows
+  tailored install instructions with a copyable terminal command, opens the
+  default package manager through Flathub's `flatpak+https://...flatpakref`
+  link (falling back to the Flathub site), and links to steampowered.com;
+  unsupported distributions are pointed to their package manager and the Steam
+  Flatpak. Preinstalled but not-yet-started Steam on Bazzite, SteamOS and Nobara
+  is detected and asked to launch once instead of being offered an installer.
 
 ## [0.2.0] - 2026-12-13
 

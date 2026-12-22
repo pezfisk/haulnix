@@ -399,6 +399,7 @@ impl AppUi {
         self.ui.set_play_ready(play_ready);
         self.ui.set_busy(busy);
         self.ui.set_running(running);
+        self.apply_setup_steps();
     }
 
     fn current_proton_major(&self) -> u32 {

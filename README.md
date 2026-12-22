@@ -27,6 +27,9 @@ selection happen inside the game, exactly as with the official Windows launcher.
 - Live TruckersMP server status from the public API
 - Install and manage regular ETS2/ATS mods (`.scs`, `.zip`, and `.7z`/multi-part
   `.7z.001` packs) from the **Mods** page, with metadata and version warnings
+- Guided first-run setup wizard that checks Steam, the Windows game build,
+  Proton and the TruckersMP client, with a shortcut to reopen it from the
+  dashboard
 - One-click **Install & Play**, per-game settings, activity log, and a headless
   CLI for troubleshooting
 - Sensible Linux defaults: Direct3D 11 with Microsoft's native shader compiler
@@ -162,9 +165,17 @@ distributions, build the AppImage in an older base image (for example Ubuntu
 
 ## Usage
 
-Launch `haulnix` with no arguments for the desktop UI. The first run
-detects Steam and Proton; if anything is missing, the dashboard explains what
-to fix.
+Launch `haulnix` with no arguments for the desktop UI. The first run opens a
+step-by-step setup guide: it detects Steam, the Windows game build, Proton and
+the TruckersMP client, explains how to fix anything missing, and can start the
+client download or open the relevant settings page. When Steam is missing, the
+guide shows distro-specific installation instructions with a copyable command,
+opens the default package manager through Flathub's
+`flatpak+https://...flatpakref` link (falling back to Flathub in a browser), and
+links to steampowered.com. Preinstalled but never-started Steam clients (such as
+on Bazzite, SteamOS or Nobara) are detected and told to launch once instead of
+being offered an installer. The guide can be skipped and reopened later with
+the **Setup guide** button on the dashboard.
 
 ### CLI
 

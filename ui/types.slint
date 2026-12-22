@@ -6,6 +6,7 @@ export enum AppPage {
     settings,
     logs,
     mods,
+    setup,
 }
 
 export enum ServerFilter {
@@ -54,4 +55,22 @@ export struct ModInfo {
     detail: string,
     files: int,
     tone: ModTone,
+}
+
+export enum SetupStatus {
+    done,
+    pending,
+    warning,
+}
+
+// One prerequisite shown in the setup guide.
+export struct SetupStep {
+    id: string,
+    title: string,
+    description: string,
+    status: SetupStatus,
+    action-label: string,
+    secondary-label: string,
+    secondary-action: string,
+    command: string,
 }

@@ -1,0 +1,388 @@
+// First-run setup guide: walks through the prerequisites for a first launch.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { SetupStatus, SetupStep } from "../types.slint";
+import { GhostButton, Panel } from "../widgets.slint";
+
+component PrimaryButton inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> active: true;
+    callback clicked();
+
+    height: 32px;
+    width: primary-label.preferred-width + 32px;
+    border-radius: 4px;
+    background: !root.active
+        ? Theme.surface-2
+        : (primary-touch.has-hover ? Theme.accent-soft : Theme.accent);
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : Theme.border;
+    animate background { duration: 120ms; }
+
+    primary-touch := TouchArea {
+        enabled: root.active;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    primary-label := Text {
+        text: root.label;
+        color: root.active ? Theme.on-accent : Theme.faint;
+        font-size: 11px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component SetupStepRow inherits Rectangle {
+    in property <int> index: 0;
+    in property <SetupStep> step;
+    in property <bool> active: false;
+    callback clicked();
+
+    property <bool> done: root.step.status == SetupStatus.done;
+    property <bool> warning: root.step.status == SetupStatus.warning;
+    property <color> status-color: root.done ? Theme.success : (root.warning ? Theme.warning : Theme.muted);
+
+    height: 56px;
+    border-radius: 4px;
+    background: root.active ? Theme.proton-selected : (row-touch.has-hover ? Theme.option-hover : transparent);
+    animate background { duration: 100ms; }
+
+    row-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: root.done ? Theme.success : transparent;
+                border-width: 1px;
+                border-color: root.done ? Theme.success : (root.warning ? Theme.warning : Theme.border-strong);
+                Text {
+                    text: root.done ? "✓" : "\{root.index + 1}";
+                    color: root.done ? Theme.on-accent : root.status-color;
+                    font-size: 10px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.step.title;
+                color: root.active ? Theme.text : Theme.muted;
+                font-size: 12px;
+                font-weight: root.active ? 600 : 500;
+                overflow: elide;
+            }
+            Text {
+                text: root.done ? "Ready" : (root.warning ? "Needs attention" : "To do");
+                color: root.status-color;
+                font-size: 9px;
+                font-weight: 500;
+            }
+        }
+    }
+}
+
+component SetupStepDetail inherits VerticalLayout {
+    in property <SetupStep> step;
+    in property <bool> is-last: false;
+    in property <bool> complete: false;
+    in property <bool> busy: false;
+    in property <float> progress: -1;
+    in property <string> status-line: "";
+    callback action(string);
+
+    property <bool> done: root.step.status == SetupStatus.done;
+    property <bool> warning: root.step.status == SetupStatus.warning;
+    property <color> status-color: root.done ? Theme.success : (root.warning ? Theme.warning : Theme.accent);
+    property <bool> copied: false;
+
+    padding: 22px;
+    spacing: 14px;
+    cross-axis-alignment: stretch;
+
+    HorizontalLayout {
+        spacing: 10px;
+        cross-axis-alignment: center;
+        Text {
+            text: root.step.title;
+            color: Theme.text;
+            font-size: 18px;
+            font-weight: 600;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Rectangle {
+            height: 22px;
+            width: status-text.preferred-width + 18px;
+            border-radius: 11px;
+            background: Theme.input;
+            border-width: 1px;
+            border-color: root.status-color;
+            status-text := Text {
+                text: root.done ? "Done" : (root.warning ? "Needs attention" : "To do");
+                color: root.status-color;
+                font-size: 9px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    Text {
+        text: root.step.description;
+        color: Theme.muted;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+
+    if root.step.action-label != "" : HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        cross-axis-alignment: center;
+        PrimaryButton {
+            label: root.step.action-label;
+            active: !root.busy;
+            clicked => { root.action(root.step.id); }
+        }
+        if root.step.secondary-label != "" : GhostButton {
+            label: root.step.secondary-label;
+            active: !root.busy;
+            clicked => { root.action(root.step.secondary-action); }
+        }
+    }
+
+    if root.step.command != "" : VerticalLayout {
+        spacing: 6px;
+        cross-axis-alignment: stretch;
+        Text {
+            text: "Or run this in a terminal:";
+            color: Theme.faint;
+            font-size: 10px;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 52px;
+                border-radius: 4px;
+                background: Theme.input;
+                border-width: 1px;
+                border-color: Theme.border;
+                setup-command := TextInput {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    height: parent.height;
+                    text: root.step.command;
+                    read-only: true;
+                    single-line: false;
+                    wrap: word-wrap;
+                    color: Theme.text;
+                    font-family: Theme.font-mono;
+                    font-size: 10px;
+                    vertical-alignment: center;
+                }
+            }
+            GhostButton {
+                label: root.copied ? "Copied" : "Copy";
+                active: !root.busy;
+                clicked => {
+                    setup-command.select-all();
+                    setup-command.copy();
+                    root.copied = true;
+                }
+            }
+        }
+    }
+
+    if root.is-last : VerticalLayout {
+        spacing: 6px;
+        Rectangle { height: 1px; background: Theme.separator; }
+        Text {
+            text: root.complete
+                ? "All checks passed. Finish setup to open the dashboard and launch the game."
+                : "You can still finish setup now; missing items stay visible on the dashboard and in this guide.";
+            color: Theme.faint;
+            font-size: 10px;
+            wrap: word-wrap;
+        }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+
+    if root.busy : VerticalLayout {
+        spacing: 6px;
+        Rectangle {
+            height: 5px;
+            border-radius: 3px;
+            background: Theme.separator;
+            Rectangle {
+                width: parent.width * max(0, min(1, root.progress));
+                height: parent.height;
+                border-radius: 3px;
+                background: Theme.accent;
+                animate width { duration: 120ms; }
+            }
+        }
+        Text {
+            text: root.status-line;
+            color: Theme.accent;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component SetupPage inherits ScrollView {
+    content-width: self.width;
+    in property <[SetupStep]> steps: [];
+    in property <int> checked-count: 0;
+    in property <int> total-count: 0;
+    in property <bool> complete: false;
+    in property <bool> first-run: false;
+    in property <string> game-short: "ETS2";
+    in property <bool> busy: false;
+    in property <bool> running: false;
+    in property <float> progress: -1;
+    in property <string> status-line: "";
+    in-out property <int> current-step: 0;
+
+    callback step-action(string);
+    callback finish-setup(bool);
+    callback skip-setup();
+    callback refresh-setup();
+
+    property <bool> is-last: root.current-step >= root.steps.length - 1;
+
+    VerticalLayout {
+        width: root.width;
+        height: root.height;
+        padding: 26px;
+        alignment: stretch;
+        cross-axis-alignment: stretch;
+        spacing: 14px;
+
+        HorizontalLayout {
+            spacing: 10px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                cross-axis-alignment: stretch;
+                spacing: 2px;
+                Text {
+                    text: "Setup guide";
+                    color: Theme.text;
+                    font-size: 20px;
+                    font-weight: 600;
+                }
+                Text {
+                    text: root.complete
+                        ? "All " + root.total-count + " checks passed. You can finish setup or launch the game."
+                        : root.checked-count + " of " + root.total-count + " checks ready. Follow the steps to get Haulnix ready to play.";
+                    color: Theme.muted;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+            }
+
+            GhostButton {
+                label: "Recheck";
+                clicked => { root.refresh-setup(); }
+            }
+            GhostButton {
+                label: root.first-run ? "Skip for now" : "Close";
+                clicked => { root.skip-setup(); }
+            }
+        }
+
+        // Reserve the space for the header, footer, padding and gaps so the
+        // step panels and footer fill the window instead of shrinking to
+        // their content.
+        HorizontalLayout {
+            alignment: stretch;
+            spacing: 14px;
+            height: max(380px, root.height - 180px);
+            vertical-stretch: 1;
+
+            Panel {
+                width: 260px;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+                    cross-axis-alignment: stretch;
+                    for step[index] in root.steps : SetupStepRow {
+                        index: index;
+                        step: step;
+                        active: index == root.current-step;
+                        clicked => { root.current-step = index; }
+                    }
+                }
+            }
+
+            Panel {
+                width: root.width - 52px - 260px - 14px;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1;
+                    cross-axis-alignment: stretch;
+                    if root.steps.length > 0 : SetupStepDetail {
+                        width: root.width - 328px;
+                        step: root.steps[max(0, min(root.steps.length - 1, root.current-step))];
+                        is-last: root.current-step >= root.steps.length - 1;
+                        complete: root.complete;
+                        busy: root.busy;
+                        progress: root.progress;
+                        status-line: root.status-line;
+                        action(id) => { root.step-action(id); }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            GhostButton {
+                label: "Back";
+                visible: root.current-step > 0;
+                clicked => { root.current-step -= 1; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            GhostButton {
+                label: "Launch " + root.game-short + " now";
+                visible: root.is-last && root.complete;
+                active: root.is-last && root.complete && !root.busy && !root.running;
+                clicked => { root.finish-setup(true); }
+            }
+            PrimaryButton {
+                label: root.is-last ? "Finish setup" : "Next";
+                clicked => {
+                    if root.is-last {
+                        root.finish-setup(false);
+                    } else {
+                        root.current-step += 1;
+                    }
+                }
+            }
+        }
+    }
+}

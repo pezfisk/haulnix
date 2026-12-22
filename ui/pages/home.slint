@@ -123,6 +123,10 @@ export component HomePage inherits HorizontalLayout {
                 clicked => { root.check-clicked(); }
             }
             GhostButton {
+                label: "Setup guide";
+                clicked => { root.page-selected(AppPage.setup); }
+            }
+            GhostButton {
                 label: "Open log";
                 clicked => { root.page-selected(AppPage.logs); }
             }

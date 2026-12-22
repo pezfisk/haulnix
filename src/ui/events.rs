@@ -51,7 +51,11 @@ impl AppUi {
         let app = weak.clone();
         self.ui.on_page_selected(move |page| {
             if let Some(app) = app.upgrade() {
-                app.ui.set_page(page);
+                if page == AppPage::Setup {
+                    app.open_setup();
+                } else {
+                    app.ui.set_page(page);
+                }
             }
         });
         let app = weak.clone();
@@ -136,6 +140,30 @@ impl AppUi {
         self.ui.on_mods_refresh(move || {
             if let Some(app) = app.upgrade() {
                 app.refresh_mods();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_setup_step_action(move |id| {
+            if let Some(app) = app.upgrade() {
+                app.setup_step_action(id.as_str());
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_setup_finish(move |launch| {
+            if let Some(app) = app.upgrade() {
+                app.finish_setup(launch);
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_setup_skip(move || {
+            if let Some(app) = app.upgrade() {
+                app.skip_setup();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_setup_refresh(move || {
+            if let Some(app) = app.upgrade() {
+                app.refresh_setup();
             }
         });
         let app = weak;

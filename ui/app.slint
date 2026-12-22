@@ -4,13 +4,14 @@
 import "../assets/fonts/InterVariable.ttf";
 import "../assets/fonts/JetBrainsMonoNerdFontMono-Regular.ttf";
 import { Theme } from "theme.slint";
-import { AppPage, GameKind, ServerFilter, ServerInfo, ProtonInfo, ModInfo } from "types.slint";
+import { AppPage, GameKind, ServerFilter, ServerInfo, ProtonInfo, ModInfo, SetupStep } from "types.slint";
 import { NavItem, Segment } from "widgets.slint";
 import { HomePage } from "pages/home.slint";
 import { ServersPage } from "pages/servers.slint";
 import { SettingsPage } from "pages/settings.slint";
 import { LogsPage } from "pages/logs.slint";
 import { ModsPage } from "pages/mods.slint";
+import { SetupPage } from "pages/setup.slint";
 
 export component AppWindow inherits Window {
     title: "Haulnix";
@@ -81,6 +82,14 @@ export component AppWindow inherits Window {
     in property <string> mod-status: "";
     in property <string> mod-notice: "";
 
+    // Guided first-run setup.
+    in property <[SetupStep]> setup-steps: [];
+    in property <int> setup-checked: 0;
+    in property <int> setup-total: 0;
+    in property <bool> setup-complete: false;
+    in property <bool> setup-first-run: false;
+    in-out property <int> setup-step: 0;
+
     callback primary-clicked();
     callback check-clicked();
     callback refresh-clicked();
@@ -101,6 +110,10 @@ export component AppWindow inherits Window {
     callback mods-uninstall(string);
     callback mods-reveal();
     callback mods-refresh();
+    callback setup-step-action(string);
+    callback setup-finish(bool);
+    callback setup-skip();
+    callback setup-refresh();
 
     HorizontalLayout {
         // ---------------------------------------------------------------- rail
@@ -237,6 +250,26 @@ export component AppWindow inherits Window {
                     refresh-clicked => { root.refresh-clicked(); }
                     servers-refresh => { root.servers-refresh(); }
                     page-selected(p) => { root.page-selected(p); }
+                }
+
+                if root.page == AppPage.setup : SetupPage {
+                    vertical-stretch: 1;
+                    steps: root.setup-steps;
+                    checked-count: root.setup-checked;
+                    total-count: root.setup-total;
+                    complete: root.setup-complete;
+                    first-run: root.setup-first-run;
+                    game-short: root.game-short;
+                    busy: root.busy;
+                    running: root.running;
+                    progress: root.progress;
+                    status-line: root.status-line;
+                    current-step <=> root.setup-step;
+
+                    step-action(id) => { root.setup-step-action(id); }
+                    finish-setup(launch) => { root.setup-finish(launch); }
+                    skip-setup => { root.setup-skip(); }
+                    refresh-setup => { root.setup-refresh(); }
                 }
 
                 if root.page == AppPage.servers : ServersPage {

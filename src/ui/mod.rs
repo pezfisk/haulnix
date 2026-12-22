@@ -2,6 +2,7 @@
 
 mod actions;
 mod events;
+mod setup;
 mod state;
 mod workers;
 
@@ -81,12 +82,13 @@ fn server_game_kind(game: &str) -> GameKind {
 /// Map the legacy `HAULNIX_PAGE` index to a page, keeping the
 /// previous clamping behaviour for out-of-range values.
 fn page_from_index(index: i32) -> AppPage {
-    match index.clamp(0, 4) {
+    match index.clamp(0, 5) {
         0 => AppPage::Home,
         1 => AppPage::Servers,
         2 => AppPage::Settings,
         3 => AppPage::Logs,
-        _ => AppPage::Mods,
+        4 => AppPage::Mods,
+        _ => AppPage::Setup,
     }
 }
 
@@ -225,6 +227,8 @@ struct AppUi {
     client_info_requests: RequestTracker,
     server_requests: RequestTracker,
     pending_play: Cell<bool>,
+    /// The step the setup guide should open on (first unfinished check).
+    setup_next_step: Cell<i32>,
     last_options: RefCell<Option<Arc<LaunchOptions>>>,
     last_steam_check: Cell<Instant>,
     activity: RefCell<String>,
@@ -288,6 +292,7 @@ pub fn run(game: Option<Game>) -> Result<()> {
         client_info_requests: RequestTracker::default(),
         server_requests: RequestTracker::default(),
         pending_play: Cell::new(false),
+        setup_next_step: Cell::new(0),
         last_options: RefCell::new(None),
         last_steam_check: Cell::new(Instant::now()),
         activity: RefCell::new(String::new()),
@@ -312,6 +317,9 @@ pub fn run(game: Option<Game>) -> Result<()> {
     app.start_timer();
     app.start_background_checks();
 
+    if !app.config().onboarding_completed {
+        app.open_setup();
+    }
     if let Ok(page) = std::env::var("HAULNIX_PAGE")
         && let Ok(page) = page.parse::<i32>()
     {
@@ -425,7 +433,8 @@ mod tests {
         assert_eq!(page_from_index(2), AppPage::Settings);
         assert_eq!(page_from_index(3), AppPage::Logs);
         assert_eq!(page_from_index(4), AppPage::Mods);
-        assert_eq!(page_from_index(99), AppPage::Mods);
+        assert_eq!(page_from_index(5), AppPage::Setup);
+        assert_eq!(page_from_index(99), AppPage::Setup);
 
         assert_eq!(server_filter_from_index(-1), ServerFilter::All);
         assert_eq!(server_filter_from_index(1), ServerFilter::Ets2);
