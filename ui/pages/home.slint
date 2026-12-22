@@ -18,6 +18,7 @@ export component HomePage inherits HorizontalLayout {
     in property <string> primary-label: "Install & Play";
     in property <bool> play-ready: false;
     in property <bool> primary-enabled: false;
+    in property <bool> game-ready: false;
     in property <string> status-line: "Ready";
     in property <float> progress: -1;
     in property <bool> busy: false;
@@ -31,6 +32,7 @@ export component HomePage inherits HorizontalLayout {
     in property <string> notice: "";
 
     callback primary-clicked();
+    callback singleplayer-clicked();
     callback check-clicked();
     callback refresh-clicked();
     callback servers-refresh();
@@ -38,6 +40,9 @@ export component HomePage inherits HorizontalLayout {
 
     property <bool> play-blocked: root.play-ready && !root.steam-running && !root.steam-can-start && !root.running && !root.busy;
     property <bool> launch-active: root.primary-enabled && !root.play-blocked;
+    property <bool> singleplayer-enabled: !root.busy && !root.running
+        && root.game-ready && root.proton-found
+        && (root.steam-running || root.steam-can-start);
     property <string> launch-label: root.play-blocked ? "Start Steam to play"
         : root.play-ready ? "Launch Game"
         : root.primary-label;
@@ -129,6 +134,21 @@ export component HomePage inherits HorizontalLayout {
             GhostButton {
                 label: "Open log";
                 clicked => { root.page-selected(AppPage.logs); }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            GhostButton {
+                label: "Launch single-player";
+                active: root.singleplayer-enabled;
+                clicked => { root.singleplayer-clicked(); }
+            }
+            Text {
+                text: "Starts the game without TruckersMP.";
+                color: Theme.faint;
+                font-size: 10px;
+                vertical-alignment: center;
             }
         }
     }

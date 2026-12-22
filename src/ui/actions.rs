@@ -13,6 +13,15 @@ use crate::util;
 use super::workers::{spawn_reader, spawn_waiter};
 use super::*;
 
+/// Failure description shared by the setup and worker phases of a launch.
+fn launch_failure(singleplayer: bool) -> &'static str {
+    if singleplayer {
+        "the game in single-player"
+    } else {
+        "the game"
+    }
+}
+
 impl AppUi {
     pub(super) fn primary_clicked(&self) {
         if self.shared.running.load(Ordering::SeqCst) {
@@ -125,6 +134,14 @@ impl AppUi {
     }
 
     pub(super) fn launch_game(&self) {
+        self.start_launch(false);
+    }
+
+    pub(super) fn launch_singleplayer(&self) {
+        self.start_launch(true);
+    }
+
+    fn start_launch(&self, singleplayer: bool) {
         if self.shared.running.load(Ordering::SeqCst) {
             return;
         }
@@ -139,33 +156,43 @@ impl AppUi {
         let resolved = match runtime::resolve(&config, paths) {
             Ok(resolved) => resolved,
             Err(error) => {
-                self.log(format!("Cannot start the game: {error:#}"));
-                self.set_status_override("Cannot start the game");
+                let failure = launch_failure(singleplayer);
+                self.log(format!("Cannot start {failure}: {error:#}"));
+                self.set_status_override(format!("Cannot start {failure}"));
                 self.refresh_status();
                 return;
             }
         };
 
-        let injector = match launch::prepare_injector(&paths.injector) {
-            Ok(path) => path,
-            Err(error) => {
-                self.log(format!("Could not install the injector: {error:#}"));
-                self.set_status_override("Could not install the injector");
-                self.refresh_status();
-                return;
+        let injector = if singleplayer {
+            None
+        } else {
+            match launch::prepare_injector(&paths.injector) {
+                Ok(path) => Some(path),
+                Err(error) => {
+                    self.log(format!("Could not install the injector: {error:#}"));
+                    self.set_status_override("Could not install the injector");
+                    self.refresh_status();
+                    return;
+                }
             }
         };
 
         let options = Arc::new(resolved.launch_options(&config, mod_dir));
         self.last_options.replace(Some(Arc::clone(&options)));
         let cache_dir = paths.data_dir.join("dlls");
+        let helper_path = launch::flatpak_helper_path(&paths.injector);
         let flatpak = options.flatpak;
         self.shared.busy.store(true, Ordering::SeqCst);
         self.ui.set_busy(true);
         self.ui.set_primary_enabled(false);
         self.ui.set_status_line("Starting Proton…".into());
         self.ui.set_progress(-1.0);
-        self.log("Starting the game through Proton");
+        self.log(if singleplayer {
+            "Starting the game in single-player through Proton"
+        } else {
+            "Starting the game through Proton"
+        });
 
         let tx = self.tx.clone();
         thread::spawn(move || {
@@ -174,7 +201,10 @@ impl AppUi {
                 fraction: Some(0.0),
             });
             let result = launch::ensure_native_d3dcompiler(&options, &cache_dir)
-                .and_then(|_| launch::build_command(&options, &injector))
+                .and_then(|_| match &injector {
+                    Some(injector) => launch::build_command(&options, injector),
+                    None => launch::build_singleplayer_command(&options, &helper_path),
+                })
                 .and_then(|mut command| {
                     if let Some(app) = &options.companion_app {
                         let _ = tx.send(Event::Log(format!(
@@ -201,11 +231,18 @@ impl AppUi {
             if let Ok(child) = &result {
                 let _ = tx.send(Event::Log(format!("Proton started (pid {})", child.id())));
             }
-            let _ = tx.send(Event::Launched(result));
+            let _ = tx.send(Event::Launched {
+                result,
+                singleplayer,
+            });
         });
     }
 
-    pub(super) fn finish_launch(&self, result: std::result::Result<Child, String>) {
+    pub(super) fn finish_launch(
+        &self,
+        result: std::result::Result<Child, String>,
+        singleplayer: bool,
+    ) {
         match result {
             Ok(mut child) => {
                 self.clear_status_override();
@@ -217,7 +254,11 @@ impl AppUi {
                 self.ui.set_busy(false);
                 self.ui.set_running(true);
                 self.ui.set_progress(-1.0);
-                self.log("Game started. Sign in with your TruckersMP account inside the game.");
+                self.log(if singleplayer {
+                    "Single-player game started."
+                } else {
+                    "Game started. Sign in with your TruckersMP account inside the game."
+                });
                 if let Some(stdout) = stdout {
                     spawn_reader(self.tx.clone(), stdout);
                 }
@@ -231,8 +272,9 @@ impl AppUi {
                 self.shared.busy.store(false, Ordering::SeqCst);
                 self.ui.set_busy(false);
                 self.ui.set_progress(-1.0);
-                self.set_status_override("Could not start the game");
-                self.log(format!("Could not start the game: {error}"));
+                let failure = launch_failure(singleplayer);
+                self.set_status_override(format!("Could not start {failure}"));
+                self.log(format!("Could not start {failure}: {error}"));
                 self.refresh_status();
             }
         }

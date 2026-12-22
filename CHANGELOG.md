@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Troubleshooting shortcuts in Settings for the game log, TruckersMP logs,
   profiles, launcher log and injector log, plus a copyable local diagnostics
   summary for bug reports.
+- **Launch single-player** action on Home that starts the selected game through
+  Proton without loading the TruckersMP client or injector.
 - When Steam is missing, the setup guide detects the distribution and shows
   tailored install instructions with a copyable terminal command, opens the
   default package manager through Flathub's `flatpak+https://...flatpakref`

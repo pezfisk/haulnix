@@ -198,7 +198,10 @@ enum Event {
         result: std::result::Result<tmp::ClientInfo, String>,
     },
     SyncFinished(std::result::Result<SyncOutcome, String>),
-    Launched(std::result::Result<Child, String>),
+    Launched {
+        result: std::result::Result<Child, String>,
+        singleplayer: bool,
+    },
     Stopped,
     ModFilePicked(Option<PathBuf>),
     CompanionFilePicked(Option<PathBuf>),

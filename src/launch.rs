@@ -384,12 +384,40 @@ fn wine_path(path: &Path) -> String {
     }
 }
 
-fn proton_arguments(options: &LaunchOptions, injector: &Path) -> Result<Vec<String>> {
-    let mut arguments = vec![
-        "run".to_string(),
-        injector.to_string_lossy().to_string(),
-        wine_path(&options.game_dir),
-        wine_path(&options.mod_dir),
+#[derive(Clone, Copy)]
+enum LaunchTarget<'a> {
+    Multiplayer(&'a Path),
+    Singleplayer,
+}
+
+impl LaunchTarget<'_> {
+    fn is_multiplayer(self) -> bool {
+        matches!(self, Self::Multiplayer(_))
+    }
+}
+
+fn game_executable(options: &LaunchOptions) -> PathBuf {
+    options
+        .game_dir
+        .join("bin")
+        .join("win_x64")
+        .join(options.game.exe_name())
+}
+
+fn proton_arguments(options: &LaunchOptions, target: LaunchTarget<'_>) -> Result<Vec<String>> {
+    let mut arguments = match target {
+        LaunchTarget::Multiplayer(injector) => vec![
+            "run".to_string(),
+            injector.to_string_lossy().to_string(),
+            wine_path(&options.game_dir),
+            wine_path(&options.mod_dir),
+        ],
+        LaunchTarget::Singleplayer => vec![
+            "run".to_string(),
+            game_executable(options).to_string_lossy().to_string(),
+        ],
+    };
+    arguments.extend([
         "-rdevice".to_string(),
         options.rendering.arg().to_string(),
         "-nointro".to_string(),
@@ -397,7 +425,7 @@ fn proton_arguments(options: &LaunchOptions, injector: &Path) -> Result<Vec<Stri
         // DirectStorage's Windows implementation is a common crash source
         // under Proton. The game falls back to its normal loader.
         "-nodstorage".to_string(),
-    ];
+    ]);
     let extra = shell_words::split(options.extra_args.trim())
         .context("the extra game arguments are not quoted correctly")?;
     arguments.extend(extra);
@@ -427,7 +455,7 @@ fn winedll_overrides() -> String {
 /// `WINEDLLOVERRIDES` or `LD_PRELOAD`.
 fn flatpak_arguments(
     options: &LaunchOptions,
-    injector: &Path,
+    target: LaunchTarget<'_>,
     helper: &Path,
 ) -> Result<Vec<String>> {
     let prefix = prefix_parent(&options.prefix);
@@ -446,11 +474,13 @@ fn flatpak_arguments(
     expose(&options.game_dir, &mut arguments);
     expose(&options.proton.directory, &mut arguments);
     expose(&prefix, &mut arguments);
-    expose(&options.mod_dir, &mut arguments);
+    if target.is_multiplayer() {
+        expose(&options.mod_dir, &mut arguments);
+    }
     // The helper reads config/loginusers.vdf and Proton needs the overlay
     // library from the Steam root.
     expose(&options.steam_root, &mut arguments);
-    if let Some(parent) = injector.parent() {
+    if let Some(parent) = helper.parent() {
         expose(parent, &mut arguments);
     }
 
@@ -475,21 +505,29 @@ fn flatpak_arguments(
 
     arguments.push("--".to_string());
     arguments.push(options.proton.executable.to_string_lossy().to_string());
-    arguments.extend(proton_arguments(options, injector)?);
+    arguments.extend(proton_arguments(options, target)?);
     Ok(arguments)
 }
 
-fn flatpak_command(options: &LaunchOptions, injector: &Path, helper: &Path) -> Result<Command> {
+fn flatpak_command(
+    options: &LaunchOptions,
+    target: LaunchTarget<'_>,
+    helper: &Path,
+) -> Result<Command> {
     let mut command = Command::new("flatpak");
     command
-        .args(flatpak_arguments(options, injector, helper)?)
+        .args(flatpak_arguments(options, target, helper)?)
         .current_dir(&options.game_dir);
     Ok(command)
 }
 
-fn build_flatpak_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
-    let helper = prepare_flatpak_helper(&flatpak_helper_path(injector))?;
-    flatpak_command(options, injector, &helper)
+fn build_flatpak_command(
+    options: &LaunchOptions,
+    target: LaunchTarget<'_>,
+    helper: &Path,
+) -> Result<Command> {
+    let helper = prepare_flatpak_helper(helper)?;
+    flatpak_command(options, target, &helper)
 }
 
 /// Stop the running Flatpak Steam client. The launcher starts it again inside
@@ -524,7 +562,7 @@ fn flatpak_app_running() -> bool {
         .any(|line| line.trim() == FLATPAK_APP_ID)
 }
 
-pub fn build_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
+fn validate_launch(options: &LaunchOptions, target: LaunchTarget<'_>) -> Result<()> {
     if !options.proton.executable.is_file() {
         bail!(
             "the selected Proton executable does not exist: {}",
@@ -532,11 +570,7 @@ pub fn build_command(options: &LaunchOptions, injector: &Path) -> Result<Command
         );
     }
 
-    let game_exe = options
-        .game_dir
-        .join("bin")
-        .join("win_x64")
-        .join(options.game.exe_name());
+    let game_exe = game_executable(options);
     if !game_exe.is_file() {
         bail!(
             "{} was not found. Enable Steam Play (Proton) for the game in Steam once so the Windows build is downloaded.",
@@ -544,46 +578,65 @@ pub fn build_command(options: &LaunchOptions, injector: &Path) -> Result<Command
         );
     }
 
-    let core = options.mod_dir.join(options.game.core_dll());
-    if !core.is_file() {
-        bail!(
-            "the TruckersMP core DLL is missing ({}). Install or update the client first.",
-            core.display()
-        );
-    }
-    if !is_pe64(&core) {
-        bail!(
-            "the TruckersMP core DLL is not a valid 64-bit Windows DLL ({}). \
-             Install or update the client again, and do not place unrelated files in the client directory.",
-            core.display()
-        );
+    if target.is_multiplayer() {
+        let core = options.mod_dir.join(options.game.core_dll());
+        if !core.is_file() {
+            bail!(
+                "the TruckersMP core DLL is missing ({}). Install or update the client first.",
+                core.display()
+            );
+        }
+        if !is_pe64(&core) {
+            bail!(
+                "the TruckersMP core DLL is not a valid 64-bit Windows DLL ({}). \
+                 Install or update the client again, and do not place unrelated files in the client directory.",
+                core.display()
+            );
+        }
     }
 
     let prefix = prefix_parent(&options.prefix);
     fs::create_dir_all(&prefix)
         .with_context(|| format!("could not create the Proton prefix at {}", prefix.display()))?;
+    Ok(())
+}
 
-    launch_command(options, injector)
+pub fn build_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
+    let target = LaunchTarget::Multiplayer(injector);
+    validate_launch(options, target)?;
+    launch_command(options, target, &flatpak_helper_path(injector))
+}
+
+/// Build the command for a normal single-player launch through Proton without
+/// loading the TruckersMP client or injector.
+pub fn build_singleplayer_command(options: &LaunchOptions, helper: &Path) -> Result<Command> {
+    let target = LaunchTarget::Singleplayer;
+    validate_launch(options, target)?;
+    launch_command(options, target, helper)
 }
 
 /// The command that starts the game without the file checks `build_command`
 /// performs, so `--dry-run` can print a command even when files are missing.
-fn launch_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
+fn launch_command(
+    options: &LaunchOptions,
+    target: LaunchTarget<'_>,
+    helper: &Path,
+) -> Result<Command> {
     let command = if options.flatpak {
-        build_flatpak_command(options, injector)?
+        build_flatpak_command(options, target, helper)?
     } else {
-        native_command(options, injector)?
+        native_command(options, target)?
     };
     Ok(crate::host::wrap(command))
 }
 
-fn native_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
+fn native_command(options: &LaunchOptions, target: LaunchTarget<'_>) -> Result<Command> {
     let steam_run = crate::host::find_host_program("steam-run");
     let proton = proton_command(&options.proton.executable, steam_run.as_deref());
     let (gamemode, mangohud) = launch_tools(options)?;
     let mut command = wrap_launch_tools(proton, gamemode.as_deref(), mangohud.as_deref());
     command
-        .args(&proton_arguments(options, injector)?)
+        .args(&proton_arguments(options, target)?)
         .current_dir(&options.game_dir);
     launch_environment(options).apply(&mut command);
     Ok(command)
@@ -597,10 +650,11 @@ pub fn spawn(command: &mut Command) -> Result<Child> {
 
 pub fn describe(options: &LaunchOptions, injector: &Path) -> Result<String> {
     // A dry run must not install the Flatpak helper as a side effect.
+    let target = LaunchTarget::Multiplayer(injector);
     let command = if options.flatpak {
-        flatpak_command(options, injector, &flatpak_helper_path(injector))?
+        flatpak_command(options, target, &flatpak_helper_path(injector))?
     } else {
-        native_command(options, injector)?
+        native_command(options, target)?
     };
     let command = crate::host::wrap(command);
     let mut parts = vec![command.get_program().to_string_lossy().into_owned()];
@@ -639,8 +693,9 @@ pub fn kill_wine(options: &LaunchOptions) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        FLATPAK_HELPER, LaunchOptions, flatpak_arguments, is_pe64, launch_environment,
-        prefix_parent, proton_command, start_companion, wine_path, wrap_launch_tools,
+        FLATPAK_HELPER, LaunchOptions, LaunchTarget, flatpak_arguments, is_pe64,
+        launch_environment, prefix_parent, proton_arguments, proton_command, start_companion,
+        validate_launch, wine_path, wrap_launch_tools,
     };
     use crate::detect::Proton;
     use crate::model::{Game, Rendering};
@@ -738,9 +793,10 @@ mod tests {
 
     #[test]
     fn flatpak_passes_game_environment_to_the_helper() {
+        let injector = Path::new("/tmp/inject/haulnix-inject.exe");
         let arguments = flatpak_arguments(
             &test_options(),
-            Path::new("/tmp/inject/haulnix-inject.exe"),
+            LaunchTarget::Multiplayer(injector),
             Path::new("/tmp/inject/haulnix-flatpak-helper.sh"),
         )
         .unwrap();
@@ -777,6 +833,68 @@ mod tests {
                 .any(|argument| argument == "--haulnix-unset")
         );
         assert!(arguments.iter().any(|argument| argument == "--"));
+    }
+
+    #[test]
+    fn singleplayer_launches_the_game_without_the_injector() {
+        let arguments = proton_arguments(&test_options(), LaunchTarget::Singleplayer).unwrap();
+        assert_eq!(arguments[0], "run");
+        assert!(arguments[1].ends_with("bin/win_x64/eurotrucks2.exe"));
+        assert!(!arguments.iter().any(|argument| argument.contains("inject")));
+        assert!(
+            arguments
+                .windows(2)
+                .any(|pair| pair[0] == "-rdevice" && pair[1] == "dx11")
+        );
+
+        let flatpak = flatpak_arguments(
+            &test_options(),
+            LaunchTarget::Singleplayer,
+            Path::new("/tmp/inject/haulnix-flatpak-helper.sh"),
+        )
+        .unwrap();
+        assert!(
+            !flatpak
+                .iter()
+                .any(|argument| argument == "--filesystem=/tmp/mod")
+        );
+        assert!(
+            flatpak
+                .iter()
+                .any(|argument| argument == "--filesystem=/tmp/inject")
+        );
+    }
+
+    #[test]
+    fn singleplayer_validation_does_not_require_the_client_core_dll() {
+        let root = std::env::temp_dir().join(format!(
+            "haulnix-singleplayer-validation-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let proton = root.join("proton/proton");
+        let game_dir = root.join("game");
+        let game_exe = game_dir.join("bin/win_x64/eurotrucks2.exe");
+        std::fs::create_dir_all(proton.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(game_exe.parent().unwrap()).unwrap();
+        std::fs::write(&proton, b"").unwrap();
+        std::fs::write(&game_exe, b"").unwrap();
+
+        let mut options = test_options();
+        options.proton.executable = proton;
+        options.proton.directory = root.join("proton");
+        options.game_dir = game_dir;
+        options.mod_dir = root.join("mod");
+        options.prefix = root.join("prefix/pfx");
+
+        validate_launch(&options, LaunchTarget::Singleplayer)
+            .expect("single-player must not require the client core DLL");
+        let error = validate_launch(&options, LaunchTarget::Multiplayer(Path::new("injector")))
+            .expect_err("multiplayer still requires the client core DLL");
+        assert!(format!("{error:#}").contains("core DLL is missing"));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -893,8 +1011,25 @@ mod tests {
         let error = start_companion(&options, |_| {}).expect_err("missing companion app");
         assert!(format!("{error:#}").contains("companion app was not found"));
 
-        options.companion_app = Some(PathBuf::from("/bin/true"));
+        let root = std::env::temp_dir().join(format!(
+            "haulnix-companion-test-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let script = root.join("companion");
+        std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = std::fs::metadata(&script).unwrap().permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&script, permissions).unwrap();
+        }
+        options.companion_app = Some(script);
         options.companion_wait = 0;
-        start_companion(&options, |_| panic!("zero delay must not wait")).expect("start /bin/true");
+        start_companion(&options, |_| panic!("zero delay must not wait"))
+            .expect("start test companion script");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

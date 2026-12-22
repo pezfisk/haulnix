@@ -29,6 +29,12 @@ impl AppUi {
             }
         });
         let app = weak.clone();
+        self.ui.on_singleplayer_clicked(move || {
+            if let Some(app) = app.upgrade() {
+                app.launch_singleplayer();
+            }
+        });
+        let app = weak.clone();
         self.ui.on_check_clicked(move || {
             if let Some(app) = app.upgrade() {
                 app.begin_sync(false);
@@ -315,7 +321,10 @@ impl AppUi {
                 }
             }
             Event::SyncFinished(result) => self.finish_sync(result),
-            Event::Launched(result) => self.finish_launch(result),
+            Event::Launched {
+                result,
+                singleplayer,
+            } => self.finish_launch(result, singleplayer),
             Event::Stopped => self.finish_stop(),
             Event::ModFilePicked(Some(path)) => {
                 self.ui.set_page(AppPage::Mods);
