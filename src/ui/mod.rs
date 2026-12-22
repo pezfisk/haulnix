@@ -1,6 +1,7 @@
 //! Slint UI: window setup, shared runtime state and event-loop actions.
 
 mod actions;
+mod changelog;
 mod events;
 mod setup;
 mod state;
@@ -82,13 +83,14 @@ fn server_game_kind(game: &str) -> GameKind {
 /// Map the legacy `HAULNIX_PAGE` index to a page, keeping the
 /// previous clamping behaviour for out-of-range values.
 fn page_from_index(index: i32) -> AppPage {
-    match index.clamp(0, 5) {
+    match index.clamp(0, 6) {
         0 => AppPage::Home,
         1 => AppPage::Servers,
         2 => AppPage::Settings,
         3 => AppPage::Logs,
         4 => AppPage::Mods,
-        _ => AppPage::Setup,
+        5 => AppPage::Setup,
+        _ => AppPage::Changelog,
     }
 }
 
@@ -316,6 +318,7 @@ pub fn run(game: Option<Game>) -> Result<()> {
         .set_data_dir(paths.data_dir.to_string_lossy().to_string().into());
     app.ui
         .set_log_path(paths.log_file.to_string_lossy().to_string().into());
+    app.ui.set_changelog_lines(changelog::lines());
     app.log(format!("Haulnix {} starting", env!("CARGO_PKG_VERSION")));
     app.log(format!("Data directory: {}", paths.data_dir.display()));
 
@@ -441,7 +444,8 @@ mod tests {
         assert_eq!(page_from_index(3), AppPage::Logs);
         assert_eq!(page_from_index(4), AppPage::Mods);
         assert_eq!(page_from_index(5), AppPage::Setup);
-        assert_eq!(page_from_index(99), AppPage::Setup);
+        assert_eq!(page_from_index(6), AppPage::Changelog);
+        assert_eq!(page_from_index(99), AppPage::Changelog);
 
         assert_eq!(server_filter_from_index(-1), ServerFilter::All);
         assert_eq!(server_filter_from_index(1), ServerFilter::Ets2);

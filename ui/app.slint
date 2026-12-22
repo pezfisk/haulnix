@@ -4,7 +4,7 @@
 import "../assets/fonts/InterVariable.ttf";
 import "../assets/fonts/JetBrainsMonoNerdFontMono-Regular.ttf";
 import { Theme } from "theme.slint";
-import { AppPage, GameKind, ServerFilter, ServerInfo, ProtonInfo, ModInfo, SetupStep } from "types.slint";
+import { AppPage, GameKind, ServerFilter, ServerInfo, ProtonInfo, ModInfo, SetupStep, ChangelogLine } from "types.slint";
 import { NavItem, Segment } from "widgets.slint";
 import { HomePage } from "pages/home.slint";
 import { ServersPage } from "pages/servers.slint";
@@ -12,6 +12,7 @@ import { SettingsPage } from "pages/settings.slint";
 import { LogsPage } from "pages/logs.slint";
 import { ModsPage } from "pages/mods.slint";
 import { SetupPage } from "pages/setup.slint";
+import { ChangelogPage } from "pages/changelog.slint";
 
 export component AppWindow inherits Window {
     title: "Haulnix";
@@ -96,6 +97,9 @@ export component AppWindow inherits Window {
     in property <bool> setup-complete: false;
     in property <bool> setup-first-run: false;
     in-out property <int> setup-step: 0;
+
+    // Built-in changelog page.
+    in property <[ChangelogLine]> changelog-lines: [];
 
     callback primary-clicked();
     callback singleplayer-clicked();
@@ -204,6 +208,12 @@ export component AppWindow inherits Window {
                     label: "Log";
                     active: root.page == AppPage.logs;
                     clicked => { root.page-selected(AppPage.logs); }
+                }
+                NavItem {
+                    glyph: "✎";
+                    label: "Changelog";
+                    active: root.page == AppPage.changelog;
+                    clicked => { root.page-selected(AppPage.changelog); }
                 }
 
                 Rectangle { vertical-stretch: 1; }
@@ -368,6 +378,11 @@ export component AppWindow inherits Window {
                     activity: root.activity;
 
                     clear-log => { root.clear-log(); }
+                }
+
+                if root.page == AppPage.changelog : ChangelogPage {
+                    vertical-stretch: 1;
+                    lines: root.changelog-lines;
                 }
             }
         }

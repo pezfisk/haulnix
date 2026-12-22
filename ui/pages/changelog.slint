@@ -1,0 +1,59 @@
+// Changelog: release notes for Haulnix, rendered from CHANGELOG.md.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { ChangelogKind, ChangelogLine } from "../types.slint";
+import { Panel } from "../widgets.slint";
+
+export component ChangelogPage inherits ScrollView {
+    content-width: self.width;
+    in property <[ChangelogLine]> lines: [];
+
+    VerticalLayout {
+        width: root.width;
+        cross-axis-alignment: stretch;
+        padding: 26px;
+        spacing: 14px;
+
+        VerticalLayout {
+            spacing: 2px;
+            Text {
+                text: "Changelog";
+                color: Theme.text;
+                font-size: 20px;
+                font-weight: 600;
+            }
+            Text {
+                text: "Release notes and recent changes in Haulnix.";
+                color: Theme.muted;
+                font-size: 11px;
+            }
+        }
+
+        Panel {
+            width: root.width - 60px;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 6px;
+
+                if root.lines.length == 0 : Text {
+                    text: "No changelog entries available.";
+                    color: Theme.muted;
+                    font-size: 11px;
+                }
+
+                for line in root.lines : Text {
+                    text: line.text;
+                    color: line.kind == ChangelogKind.version ? Theme.accent
+                        : line.kind == ChangelogKind.section ? Theme.text
+                        : Theme.muted;
+                    font-size: line.kind == ChangelogKind.version ? 16px
+                        : line.kind == ChangelogKind.section ? 12px
+                        : 11px;
+                    font-weight: line.kind == ChangelogKind.version || line.kind == ChangelogKind.section ? 700 : 400;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+}

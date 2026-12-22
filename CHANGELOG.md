@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Game-version mismatch notice on Home when the installed ETS2/ATS version
   differs from the version TruckersMP currently supports, including the Steam
   beta branch to select when the game is newer.
+- Built-in Changelog page showing Haulnix release notes from this repository's
+  `CHANGELOG.md`.
 - When Steam is missing, the setup guide detects the distribution and shows
   tailored install instructions with a copyable terminal command, opens the
   default package manager through Flathub's `flatpak+https://...flatpakref`

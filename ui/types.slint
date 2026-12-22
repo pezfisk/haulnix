@@ -7,6 +7,7 @@ export enum AppPage {
     logs,
     mods,
     setup,
+    changelog,
 }
 
 export enum ServerFilter {
@@ -73,4 +74,16 @@ export struct SetupStep {
     secondary-label: string,
     secondary-action: string,
     command: string,
+}
+
+export enum ChangelogKind {
+    version,
+    section,
+    entry,
+    paragraph,
+}
+
+export struct ChangelogLine {
+    kind: ChangelogKind,
+    text: string,
 }
