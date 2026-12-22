@@ -16,7 +16,7 @@ body:
     attributes:
       label: Launcher version
       description: The output of `haulnix --version`.
-      placeholder: 0.2.0
+      placeholder: 0.3.0
     validations:
       required: true
 

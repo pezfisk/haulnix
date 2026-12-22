@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.3.0] - 2026-12-22
+
+This release focuses on first-run setup, launch options and in-app diagnostics.
+
 ### Added
 
 - Guided first-run setup wizard covering Steam, the Windows game build, Proton

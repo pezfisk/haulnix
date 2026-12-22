@@ -290,6 +290,7 @@ mod tests {
         assert!(lines.len() > 20);
         assert_eq!(lines[0].kind, ChangelogKind::Version);
         assert_eq!(lines[0].text, "Unreleased");
+        assert!(lines.iter().any(|line| line.text == "v0.3.0 — 2026-12-22"));
         assert!(lines.iter().any(|line| line.text == "v0.2.0 — 2026-12-13"));
         assert!(lines.iter().any(|line| line.text == "v0.1.0 — 2026-12-12"));
         assert!(

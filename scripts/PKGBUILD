@@ -2,7 +2,7 @@
 #
 # Usage (from the repository root):
 #   cp scripts/PKGBUILD PKGBUILD
-#   VERSION=0.2.0 PROJECT_ROOT="$PWD" PKGDEST="$PWD/dist" \
+#   VERSION=0.3.0 PROJECT_ROOT="$PWD" PKGDEST="$PWD/dist" \
 #     makepkg --nodeps --cleanbuild
 #   rm PKGBUILD
 #
