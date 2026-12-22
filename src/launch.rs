@@ -5,6 +5,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
+use crate::config::MAX_COMPANION_WAIT;
 use crate::detect::{self, Proton};
 use crate::model::{Game, Rendering};
 use crate::tmp;
@@ -25,6 +26,8 @@ pub struct LaunchOptions {
     pub enable_overlay: bool,
     pub gamemode: bool,
     pub mangohud: bool,
+    pub companion_app: Option<PathBuf>,
+    pub companion_wait: u32,
 }
 
 /// The environment applied to the final Proton process. Diagnostics and the
@@ -237,6 +240,46 @@ fn wrap_launch_tools(
     wrapped.arg(program);
     wrapped.args(command.get_args());
     wrapped
+}
+
+/// Start the optional companion program before the game. The process is
+/// detached, then this waits for the configured delay so it can connect.
+pub fn start_companion(options: &LaunchOptions, on_wait: impl FnOnce(u32)) -> Result<()> {
+    let Some(program) = &options.companion_app else {
+        return Ok(());
+    };
+    if !program.is_file() {
+        bail!("the companion app was not found: {}", program.display());
+    }
+    let mut command = Command::new(program);
+    if let Some(parent) = program
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        command.current_dir(parent);
+    }
+    // Set stdio on the wrapped command: flatpak-spawn builds a new Command
+    // and does not carry these handles over.
+    let mut command = crate::host::wrap(command);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("could not start the companion app {}", program.display()))?;
+    // Reap the detached process when it exits so a long-lived launcher does
+    // not accumulate zombies.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+
+    let wait = options.companion_wait.min(MAX_COMPANION_WAIT);
+    if wait > 0 {
+        on_wait(wait);
+        std::thread::sleep(std::time::Duration::from_secs(u64::from(wait)));
+    }
+    Ok(())
 }
 
 fn initialize_prefix(options: &LaunchOptions) -> Result<()> {
@@ -597,7 +640,7 @@ pub fn kill_wine(options: &LaunchOptions) -> bool {
 mod tests {
     use super::{
         FLATPAK_HELPER, LaunchOptions, flatpak_arguments, is_pe64, launch_environment,
-        prefix_parent, proton_command, wine_path, wrap_launch_tools,
+        prefix_parent, proton_command, start_companion, wine_path, wrap_launch_tools,
     };
     use crate::detect::Proton;
     use crate::model::{Game, Rendering};
@@ -628,6 +671,8 @@ mod tests {
             enable_overlay: false,
             gamemode: false,
             mangohud: false,
+            companion_app: None,
+            companion_wait: 15,
         }
     }
 
@@ -835,5 +880,21 @@ mod tests {
 
         let plain = wrap_launch_tools(base(), None, None);
         assert_eq!(plain.get_program(), "/tmp/proton");
+    }
+
+    #[test]
+    fn companion_app_is_started_and_validated() {
+        let mut options = test_options();
+        let waited = std::cell::Cell::new(0);
+        start_companion(&options, |wait| waited.set(wait)).expect("no companion app is a no-op");
+        assert_eq!(waited.get(), 0);
+
+        options.companion_app = Some(PathBuf::from("/nonexistent/haulnix-companion"));
+        let error = start_companion(&options, |_| {}).expect_err("missing companion app");
+        assert!(format!("{error:#}").contains("companion app was not found"));
+
+        options.companion_app = Some(PathBuf::from("/bin/true"));
+        options.companion_wait = 0;
+        start_companion(&options, |_| panic!("zero delay must not wait")).expect("start /bin/true");
     }
 }

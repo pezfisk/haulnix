@@ -201,6 +201,7 @@ enum Event {
     Launched(std::result::Result<Child, String>),
     Stopped,
     ModFilePicked(Option<PathBuf>),
+    CompanionFilePicked(Option<PathBuf>),
     ModProgress {
         text: String,
         fraction: f32,

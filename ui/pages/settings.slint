@@ -41,6 +41,8 @@ export component SettingsPage inherits ScrollView {
     in-out property <string> settings-mod-dir: "";
     in-out property <string> settings-game-mod-dir: "";
     in-out property <string> settings-extra-args: "";
+    in-out property <string> settings-companion-app: "";
+    in-out property <string> settings-companion-wait: "15";
     in property <string> effective-prefix: "";
     in property <string> effective-mod-dir: "";
     in property <string> effective-game-mod-dir: "";
@@ -53,6 +55,7 @@ export component SettingsPage inherits ScrollView {
     callback gamemode-toggled(bool);
     callback mangohud-toggled(bool);
     callback save-settings();
+    callback browse-companion();
     callback detect-paths();
     callback reset-paths();
     callback open-url(string);
@@ -282,6 +285,46 @@ export component SettingsPage inherits ScrollView {
                     color: Theme.faint;
                     font-size: 10px;
                     wrap: word-wrap;
+                }
+            }
+        }
+
+        Panel {
+            width: root.width - 60px;
+            VerticalLayout {
+                cross-axis-alignment: stretch;
+                padding: 16px;
+                spacing: 12px;
+
+                SectionHeader {
+                    title: "Companion app";
+                    description: "Optionally start a helper program, such as Trucky or TrucksBook, before launching the game.";
+                }
+
+                Field {
+                    label: "Executable or script";
+                    placeholder: "/path/to/Trucky.AppImage or wrapper script";
+                    hint: "Linux executable, AppImage or script. For Windows-only tools, point this at a wrapper script that starts them.";
+                    value <=> root.settings-companion-app;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    GhostButton {
+                        label: "Browse…";
+                        clicked => { root.browse-companion(); }
+                    }
+                    GhostButton {
+                        label: "Clear";
+                        active: root.settings-companion-app != "";
+                        clicked => { root.settings-companion-app = ""; }
+                    }
+                }
+
+                Field {
+                    label: "Start delay (seconds, 0–120)";
+                    placeholder: "0";
+                    hint: "How long to wait after starting the companion app before launching the game. Set to 0 to skip the wait.";
+                    value <=> root.settings-companion-wait;
                 }
             }
         }

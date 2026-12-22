@@ -349,6 +349,12 @@ fn start(paths: &AppPaths, config: &Config) -> Result<()> {
     launch::ensure_native_d3dcompiler(&options, &paths.data_dir.join("dlls"))?;
     let mut command = launch::build_command(&options, &injector)?;
     println!("{}", launch::describe(&options, &injector)?);
+    if let Some(app) = &options.companion_app {
+        println!("Starting companion app: {}", app.display());
+    }
+    launch::start_companion(&options, |wait| {
+        println!("Waiting {wait}s for the companion app…");
+    })?;
     if options.flatpak {
         launch::stop_flatpak_steam();
     }

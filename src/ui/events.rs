@@ -107,6 +107,12 @@ impl AppUi {
             }
         });
         let app = weak.clone();
+        self.ui.on_browse_companion(move || {
+            if let Some(app) = app.upgrade() {
+                app.browse_companion();
+            }
+        });
+        let app = weak.clone();
         self.ui.on_detect_paths(move || {
             if let Some(app) = app.upgrade() {
                 app.detect_paths();
@@ -288,6 +294,13 @@ impl AppUi {
                     .set_mod_notice("Selected. Press Install to continue.".into());
             }
             Event::ModFilePicked(None) => {}
+            Event::CompanionFilePicked(Some(path)) => {
+                self.ui.set_page(AppPage::Settings);
+                self.ui
+                    .set_settings_companion_app(path.to_string_lossy().to_string().into());
+                self.log(format!("Selected companion app: {}", path.display()));
+            }
+            Event::CompanionFilePicked(None) => {}
             Event::ModProgress { text, fraction } => {
                 self.ui.set_mod_status(text.into());
                 self.ui.set_progress(fraction);

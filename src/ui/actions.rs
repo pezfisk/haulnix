@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -176,6 +176,18 @@ impl AppUi {
             let result = launch::ensure_native_d3dcompiler(&options, &cache_dir)
                 .and_then(|_| launch::build_command(&options, &injector))
                 .and_then(|mut command| {
+                    if let Some(app) = &options.companion_app {
+                        let _ = tx.send(Event::Log(format!(
+                            "Starting companion app: {}",
+                            app.display()
+                        )));
+                    }
+                    launch::start_companion(&options, |wait| {
+                        let _ = tx.send(Event::Status {
+                            text: format!("Waiting {wait}s for the companion app…"),
+                            fraction: None,
+                        });
+                    })?;
                     if flatpak {
                         launch::stop_flatpak_steam();
                     }
@@ -356,9 +368,20 @@ impl AppUi {
             return;
         }
         self.clear_status_override();
-        let old_mod_dir = {
+        let (old_mod_dir, old_companion_wait) = {
             let config = self.config();
-            config.mod_dir(&self.shared.paths)
+            (config.mod_dir(&self.shared.paths), config.companion_wait)
+        };
+        let companion_wait_input = self.ui.get_settings_companion_wait().to_string();
+        let companion_wait = match crate::config::parse_companion_wait(&companion_wait_input) {
+            Some(seconds) => seconds,
+            None => {
+                self.log(format!(
+                    "Invalid companion start delay `{}`; keeping {old_companion_wait} seconds",
+                    companion_wait_input.trim()
+                ));
+                old_companion_wait
+            }
         };
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
         let game_path = self.ui.get_settings_game_path().to_string();
@@ -366,6 +389,7 @@ impl AppUi {
         let mod_dir = self.ui.get_settings_mod_dir().to_string();
         let game_mod_dir = self.ui.get_settings_game_mod_dir().to_string();
         let extra_args = self.ui.get_settings_extra_args().to_string();
+        let companion_app = self.ui.get_settings_companion_app().to_string();
         let rendering = crate::model::Rendering::from_index(self.ui.get_rendering_index());
         let overlay = self.ui.get_overlay_enabled();
 
@@ -404,6 +428,12 @@ impl AppUi {
             config.extra_args = extra_args;
             config.rendering = rendering;
             config.enable_overlay = overlay;
+            config.companion_app = if companion_app.trim().is_empty() {
+                None
+            } else {
+                Some(PathBuf::from(companion_app.trim()))
+            };
+            config.companion_wait = companion_wait;
         });
         let new_mod_dir = {
             let config = self.config();
@@ -417,6 +447,28 @@ impl AppUi {
         self.refresh_local();
         self.log("Settings saved");
         self.start_mod_check();
+    }
+
+    pub(super) fn browse_companion(&self) {
+        if self.shared.busy.load(Ordering::SeqCst) || self.shared.running.load(Ordering::SeqCst) {
+            self.log("Finish the current operation before choosing a companion app");
+            return;
+        }
+
+        let current = self.ui.get_settings_companion_app().to_string();
+        let start_directory = Path::new(current.trim())
+            .parent()
+            .filter(|directory| !directory.as_os_str().is_empty() && directory.is_dir())
+            .map(Path::to_path_buf)
+            .or_else(dirs::home_dir);
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let mut dialog = rfd::FileDialog::new().set_title("Select a companion app");
+            if let Some(directory) = start_directory {
+                dialog = dialog.set_directory(directory);
+            }
+            let _ = tx.send(Event::CompanionFilePicked(dialog.pick_file()));
+        });
     }
 
     pub(super) fn detect_paths(&self) {

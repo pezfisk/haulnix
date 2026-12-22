@@ -74,6 +74,8 @@ export component AppWindow inherits Window {
     in-out property <string> settings-mod-dir: "";
     in-out property <string> settings-game-mod-dir: "";
     in-out property <string> settings-extra-args: "";
+    in-out property <string> settings-companion-app: "";
+    in-out property <string> settings-companion-wait: "15";
     in property <string> effective-mod-dir: "";
     in property <string> effective-game-mod-dir: "";
     in property <string> data-dir: "";
@@ -107,6 +109,7 @@ export component AppWindow inherits Window {
     callback gamemode-toggled(bool);
     callback mangohud-toggled(bool);
     callback save-settings();
+    callback browse-companion();
     callback detect-paths();
     callback reset-paths();
     callback clear-log();
@@ -325,6 +328,8 @@ export component AppWindow inherits Window {
                     settings-mod-dir <=> root.settings-mod-dir;
                     settings-game-mod-dir <=> root.settings-game-mod-dir;
                     settings-extra-args <=> root.settings-extra-args;
+                    settings-companion-app <=> root.settings-companion-app;
+                    settings-companion-wait <=> root.settings-companion-wait;
                     effective-prefix: root.effective-prefix;
                     effective-mod-dir: root.effective-mod-dir;
                     effective-game-mod-dir: root.effective-game-mod-dir;
@@ -337,6 +342,7 @@ export component AppWindow inherits Window {
                     gamemode-toggled(enabled) => { root.gamemode-toggled(enabled); }
                     mangohud-toggled(enabled) => { root.mangohud-toggled(enabled); }
                     save-settings => { root.save-settings(); }
+                    browse-companion => { root.browse-companion(); }
                     detect-paths => { root.detect-paths(); }
                     reset-paths => { root.reset-paths(); }
                     open-url(url) => { root.open-url(url); }

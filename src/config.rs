@@ -154,6 +154,8 @@ pub struct Config {
     pub enable_overlay: bool,
     pub gamemode: bool,
     pub mangohud: bool,
+    pub companion_app: Option<PathBuf>,
+    pub companion_wait: u32,
     /// Whether the first-run setup guide was completed or skipped. Existing
     /// configurations written before the guide existed default to `true` so
     /// upgrades do not reopen it; a brand-new configuration starts at `false`.
@@ -163,6 +165,23 @@ pub struct Config {
 
 fn onboarding_completed_for_existing_configs() -> bool {
     true
+}
+
+/// Upper bound for the companion app start delay, in seconds.
+pub const MAX_COMPANION_WAIT: u32 = 120;
+
+fn clamp_companion_wait(seconds: u32) -> u32 {
+    seconds.min(MAX_COMPANION_WAIT)
+}
+
+/// Parse the companion delay field from Settings. An empty field means no
+/// delay; values above [`MAX_COMPANION_WAIT`] are clamped.
+pub fn parse_companion_wait(text: &str) -> Option<u32> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Some(0);
+    }
+    text.parse::<u32>().ok().map(clamp_companion_wait)
 }
 
 impl Default for Config {
@@ -181,6 +200,8 @@ impl Default for Config {
             enable_overlay: false,
             gamemode: false,
             mangohud: false,
+            companion_app: None,
+            companion_wait: 15,
             onboarding_completed: false,
         }
     }
@@ -189,8 +210,11 @@ impl Default for Config {
 impl Config {
     pub fn load(path: &Path) -> Self {
         match fs::read_to_string(path) {
-            Ok(text) => match serde_json::from_str(&text) {
-                Ok(config) => config,
+            Ok(text) => match serde_json::from_str::<Config>(&text) {
+                Ok(mut config) => {
+                    config.companion_wait = clamp_companion_wait(config.companion_wait);
+                    config
+                }
                 Err(error) => {
                     warn_and_backup(
                         &format!("ignoring invalid configuration at {}", path.display()),
@@ -303,7 +327,9 @@ fn unique_backup_path(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, migrate_directory, migrate_file, remove_legacy_helpers};
+    use super::{
+        Config, migrate_directory, migrate_file, parse_companion_wait, remove_legacy_helpers,
+    };
     use crate::model::{Game, Rendering};
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -359,6 +385,8 @@ mod tests {
             enable_overlay: true,
             gamemode: true,
             mangohud: true,
+            companion_app: Some(root.join("companion")),
+            companion_wait: 30,
             onboarding_completed: true,
         };
 
@@ -370,6 +398,34 @@ mod tests {
             !root.join(".config.json.tmp").exists(),
             "temporary file was left behind"
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn companion_delay_defaults_and_validates() {
+        let existing: Config = serde_json::from_str(r#"{"game":"ats"}"#).expect("parse old config");
+        assert_eq!(existing.companion_wait, 15);
+        assert!(existing.companion_app.is_none());
+
+        assert_eq!(parse_companion_wait(""), Some(0));
+        assert_eq!(parse_companion_wait("  "), Some(0));
+        assert_eq!(parse_companion_wait("0"), Some(0));
+        assert_eq!(parse_companion_wait("30"), Some(30));
+        assert_eq!(parse_companion_wait(" 45 "), Some(45));
+        assert_eq!(parse_companion_wait("999"), Some(120));
+        assert_eq!(parse_companion_wait("-1"), None);
+        assert_eq!(parse_companion_wait("soon"), None);
+
+        let root = test_directory("companion-delay");
+        let path = root.join("config.json");
+        fs::write(
+            &path,
+            r#"{"companion_app":"/opt/tool","companion_wait":999}"#,
+        )
+        .expect("write config");
+        let loaded = Config::load(&path);
+        assert_eq!(loaded.companion_app, Some(PathBuf::from("/opt/tool")));
+        assert_eq!(loaded.companion_wait, 120);
         let _ = fs::remove_dir_all(&root);
     }
 

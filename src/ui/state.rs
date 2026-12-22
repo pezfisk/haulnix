@@ -284,6 +284,16 @@ impl AppUi {
         );
         self.ui
             .set_settings_extra_args(config.extra_args.clone().into());
+        self.ui.set_settings_companion_app(
+            config
+                .companion_app
+                .as_ref()
+                .map(|path| path.to_string_lossy().to_string())
+                .unwrap_or_default()
+                .into(),
+        );
+        self.ui
+            .set_settings_companion_wait(config.companion_wait.to_string().into());
         self.ui.set_rendering_index(config.rendering.index());
         self.ui.set_overlay_enabled(config.enable_overlay);
         self.ui.set_gamemode_enabled(config.gamemode);
