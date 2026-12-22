@@ -152,6 +152,8 @@ pub struct Config {
     pub rendering: Rendering,
     pub extra_args: String,
     pub enable_overlay: bool,
+    pub gamemode: bool,
+    pub mangohud: bool,
     /// Whether the first-run setup guide was completed or skipped. Existing
     /// configurations written before the guide existed default to `true` so
     /// upgrades do not reopen it; a brand-new configuration starts at `false`.
@@ -177,6 +179,8 @@ impl Default for Config {
             rendering: Rendering::Dx11,
             extra_args: String::new(),
             enable_overlay: false,
+            gamemode: false,
+            mangohud: false,
             onboarding_completed: false,
         }
     }
@@ -353,6 +357,8 @@ mod tests {
             rendering: Rendering::Gl,
             extra_args: "-some-extra-args".to_string(),
             enable_overlay: true,
+            gamemode: true,
+            mangohud: true,
             onboarding_completed: true,
         };
 

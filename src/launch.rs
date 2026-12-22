@@ -23,6 +23,8 @@ pub struct LaunchOptions {
     pub rendering: Rendering,
     pub extra_args: String,
     pub enable_overlay: bool,
+    pub gamemode: bool,
+    pub mangohud: bool,
 }
 
 /// The environment applied to the final Proton process. Diagnostics and the
@@ -179,6 +181,62 @@ fn proton_command(proton: &Path, steam_run: Option<&Path>) -> Command {
         }
         None => Command::new(proton),
     }
+}
+
+const GAMEMODE_PROGRAM: &str = "gamemoderun";
+const MANGOHUD_PROGRAM: &str = "mangohud";
+
+pub fn gamemode_available() -> bool {
+    crate::host::find_host_program(GAMEMODE_PROGRAM).is_some()
+}
+
+pub fn mangohud_available() -> bool {
+    crate::host::find_host_program(MANGOHUD_PROGRAM).is_some()
+}
+
+fn required_tool(
+    enabled: bool,
+    program: &str,
+    package: &str,
+    setting: &str,
+) -> Result<Option<PathBuf>> {
+    if !enabled {
+        return Ok(None);
+    }
+    crate::host::find_host_program(program)
+        .map(Some)
+        .with_context(|| {
+            format!(
+                "{program} was not found. Install the {package} package or turn off {setting} in Settings."
+            )
+        })
+}
+
+fn launch_tools(options: &LaunchOptions) -> Result<(Option<PathBuf>, Option<PathBuf>)> {
+    Ok((
+        required_tool(options.gamemode, GAMEMODE_PROGRAM, "gamemode", "GameMode")?,
+        required_tool(options.mangohud, MANGOHUD_PROGRAM, "mangohud", "MangoHud")?,
+    ))
+}
+
+/// Wrap a host command with GameMode and/or MangoHud, matching the usual
+/// `gamemoderun mangohud %command%` order from Steam launch options.
+fn wrap_launch_tools(
+    command: Command,
+    gamemode: Option<&Path>,
+    mangohud: Option<&Path>,
+) -> Command {
+    let tools: Vec<&Path> = [gamemode, mangohud].into_iter().flatten().collect();
+    let Some((first, rest)) = tools.split_first() else {
+        return command;
+    };
+
+    let program = command.get_program().to_os_string();
+    let mut wrapped = Command::new(first);
+    wrapped.args(rest);
+    wrapped.arg(program);
+    wrapped.args(command.get_args());
+    wrapped
 }
 
 fn initialize_prefix(options: &LaunchOptions) -> Result<()> {
@@ -478,7 +536,9 @@ fn launch_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
 
 fn native_command(options: &LaunchOptions, injector: &Path) -> Result<Command> {
     let steam_run = crate::host::find_host_program("steam-run");
-    let mut command = proton_command(&options.proton.executable, steam_run.as_deref());
+    let proton = proton_command(&options.proton.executable, steam_run.as_deref());
+    let (gamemode, mangohud) = launch_tools(options)?;
+    let mut command = wrap_launch_tools(proton, gamemode.as_deref(), mangohud.as_deref());
     command
         .args(&proton_arguments(options, injector)?)
         .current_dir(&options.game_dir);
@@ -537,11 +597,12 @@ pub fn kill_wine(options: &LaunchOptions) -> bool {
 mod tests {
     use super::{
         FLATPAK_HELPER, LaunchOptions, flatpak_arguments, is_pe64, launch_environment,
-        prefix_parent, proton_command, wine_path,
+        prefix_parent, proton_command, wine_path, wrap_launch_tools,
     };
     use crate::detect::Proton;
     use crate::model::{Game, Rendering};
     use std::collections::HashMap;
+    use std::ffi::OsStr;
     use std::io::Write;
     use std::path::{Path, PathBuf};
     use std::process::Command;
@@ -565,6 +626,8 @@ mod tests {
             rendering: Rendering::Dx11,
             extra_args: String::new(),
             enable_overlay: false,
+            gamemode: false,
+            mangohud: false,
         }
     }
 
@@ -729,5 +792,48 @@ mod tests {
         assert_eq!(wrapped.get_program(), "/nix/store/steam-run");
         let arguments: Vec<_> = wrapped.get_args().collect();
         assert_eq!(arguments, [proton.as_os_str()]);
+    }
+
+    #[test]
+    fn wraps_launch_commands_with_gamemode_and_mangohud() {
+        let base = || {
+            let mut command = Command::new("/tmp/proton");
+            command.arg("run");
+            command
+        };
+
+        let both = wrap_launch_tools(
+            base(),
+            Some(Path::new("/usr/bin/gamemoderun")),
+            Some(Path::new("/usr/bin/mangohud")),
+        );
+        assert_eq!(both.get_program(), "/usr/bin/gamemoderun");
+        let arguments: Vec<_> = both.get_args().collect();
+        assert_eq!(
+            arguments,
+            [
+                Path::new("/usr/bin/mangohud").as_os_str(),
+                Path::new("/tmp/proton").as_os_str(),
+                OsStr::new("run")
+            ]
+        );
+
+        let only_mangohud = wrap_launch_tools(base(), None, Some(Path::new("/usr/bin/mangohud")));
+        assert_eq!(only_mangohud.get_program(), "/usr/bin/mangohud");
+        assert_eq!(
+            only_mangohud.get_args().collect::<Vec<_>>(),
+            [Path::new("/tmp/proton").as_os_str(), OsStr::new("run")]
+        );
+
+        let only_gamemode =
+            wrap_launch_tools(base(), Some(Path::new("/usr/bin/gamemoderun")), None);
+        assert_eq!(only_gamemode.get_program(), "/usr/bin/gamemoderun");
+        assert_eq!(
+            only_gamemode.get_args().collect::<Vec<_>>(),
+            [Path::new("/tmp/proton").as_os_str(), OsStr::new("run")]
+        );
+
+        let plain = wrap_launch_tools(base(), None, None);
+        assert_eq!(plain.get_program(), "/tmp/proton");
     }
 }

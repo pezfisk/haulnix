@@ -31,6 +31,10 @@ export component SettingsPage inherits ScrollView {
     in property <int> proton-index: -1;
     in property <int> rendering-index: 0;
     in-out property <bool> overlay-enabled: false;
+    in-out property <bool> gamemode-enabled: false;
+    in-out property <bool> mangohud-enabled: false;
+    in property <bool> gamemode-available: false;
+    in property <bool> mangohud-available: false;
     in-out property <string> settings-game-path: "";
     in property <bool> game-path-is-auto: false;
     in-out property <string> settings-prefix: "";
@@ -46,6 +50,8 @@ export component SettingsPage inherits ScrollView {
     callback proton-selected(int);
     callback rendering-selected(int);
     callback overlay-toggled(bool);
+    callback gamemode-toggled(bool);
+    callback mangohud-toggled(bool);
     callback save-settings();
     callback detect-paths();
     callback reset-paths();
@@ -230,6 +236,52 @@ export component SettingsPage inherits ScrollView {
                         checked <=> root.overlay-enabled;
                         toggled(v) => { root.overlay-toggled(v); }
                     }
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: "GameMode"; color: Theme.text; font-size: 12px; font-weight: 500; }
+                        Text { text: "Uses gamemoderun to prioritize the game's CPU and GPU scheduling."; color: Theme.faint; font-size: 10px; }
+                    }
+                    Toggle {
+                        checked <=> root.gamemode-enabled;
+                        toggled(v) => { root.gamemode-toggled(v); }
+                    }
+                }
+                if !root.gamemode-available : Text {
+                    text: "GameMode (gamemoderun) was not found. Install the gamemode package (e.g. sudo apt install gamemode or sudo pacman -S gamemode), then press Refresh on Home.";
+                    color: Theme.warning;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: "MangoHud overlay"; color: Theme.text; font-size: 12px; font-weight: 500; }
+                        Text { text: "Shows FPS, frame time, GPU, CPU and memory statistics in game."; color: Theme.faint; font-size: 10px; }
+                    }
+                    Toggle {
+                        checked <=> root.mangohud-enabled;
+                        toggled(v) => { root.mangohud-toggled(v); }
+                    }
+                }
+                if !root.mangohud-available : Text {
+                    text: "MangoHud (mangohud) was not found. Install the mangohud package (e.g. sudo apt install mangohud or sudo pacman -S mangohud), then press Refresh on Home.";
+                    color: Theme.warning;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "GameMode and MangoHud apply to native Steam launches only. Flatpak Steam launches are not wrapped by Haulnix.";
+                    color: Theme.faint;
+                    font-size: 10px;
+                    wrap: word-wrap;
                 }
             }
         }

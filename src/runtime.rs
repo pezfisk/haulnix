@@ -27,6 +27,8 @@ impl Resolved {
             rendering: config.rendering,
             extra_args: config.extra_args.clone(),
             enable_overlay: config.enable_overlay,
+            gamemode: config.gamemode,
+            mangohud: config.mangohud,
         }
     }
 }

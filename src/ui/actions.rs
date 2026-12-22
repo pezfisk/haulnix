@@ -338,6 +338,18 @@ impl AppUi {
         self.save_config();
     }
 
+    pub(super) fn set_gamemode(&self, enabled: bool) {
+        self.with_config_mut(|config| config.gamemode = enabled);
+        self.ui.set_gamemode_enabled(enabled);
+        self.save_config();
+    }
+
+    pub(super) fn set_mangohud(&self, enabled: bool) {
+        self.with_config_mut(|config| config.mangohud = enabled);
+        self.ui.set_mangohud_enabled(enabled);
+        self.save_config();
+    }
+
     pub(super) fn save_settings(&self) {
         if self.shared.busy.load(Ordering::SeqCst) || self.shared.running.load(Ordering::SeqCst) {
             self.log("Cannot change settings while the launcher is busy");

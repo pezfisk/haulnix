@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the TruckersMP client, with per-step actions and a **Setup guide** button
   on the dashboard to reopen it. Existing configurations are not interrupted by
   the guide after upgrading.
+- Optional GameMode and MangoHud support for native Steam launches. Settings
+  shows install instructions when the tools are missing and the launcher wraps
+  the Proton command when they are enabled.
 - When Steam is missing, the setup guide detects the distribution and shows
   tailored install instructions with a copyable terminal command, opens the
   default package manager through Flathub's `flatpak+https://...flatpakref`

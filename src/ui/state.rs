@@ -286,6 +286,12 @@ impl AppUi {
             .set_settings_extra_args(config.extra_args.clone().into());
         self.ui.set_rendering_index(config.rendering.index());
         self.ui.set_overlay_enabled(config.enable_overlay);
+        self.ui.set_gamemode_enabled(config.gamemode);
+        self.ui.set_mangohud_enabled(config.mangohud);
+        self.ui
+            .set_gamemode_available(crate::launch::gamemode_available());
+        self.ui
+            .set_mangohud_available(crate::launch::mangohud_available());
     }
 
     /// Resolve the game mod folder from the same detection data the rest of

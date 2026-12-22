@@ -64,6 +64,10 @@ export component AppWindow inherits Window {
     in property <int> rendering-index: 0;
     // The settings widgets edit these directly, so they are two-way bound.
     in-out property <bool> overlay-enabled: false;
+    in-out property <bool> gamemode-enabled: false;
+    in-out property <bool> mangohud-enabled: false;
+    in property <bool> gamemode-available: false;
+    in property <bool> mangohud-available: false;
     in-out property <string> settings-game-path: "";
     in property <bool> game-path-is-auto: false;
     in-out property <string> settings-prefix: "";
@@ -100,6 +104,8 @@ export component AppWindow inherits Window {
     callback proton-selected(int);
     callback rendering-selected(int);
     callback overlay-toggled(bool);
+    callback gamemode-toggled(bool);
+    callback mangohud-toggled(bool);
     callback save-settings();
     callback detect-paths();
     callback reset-paths();
@@ -309,6 +315,10 @@ export component AppWindow inherits Window {
                     proton-index: root.proton-index;
                     rendering-index: root.rendering-index;
                     overlay-enabled <=> root.overlay-enabled;
+                    gamemode-enabled <=> root.gamemode-enabled;
+                    mangohud-enabled <=> root.mangohud-enabled;
+                    gamemode-available: root.gamemode-available;
+                    mangohud-available: root.mangohud-available;
                     settings-game-path <=> root.settings-game-path;
                     game-path-is-auto: root.game-path-is-auto;
                     settings-prefix <=> root.settings-prefix;
@@ -324,6 +334,8 @@ export component AppWindow inherits Window {
                     proton-selected(index) => { root.proton-selected(index); }
                     rendering-selected(index) => { root.rendering-selected(index); }
                     overlay-toggled(enabled) => { root.overlay-toggled(enabled); }
+                    gamemode-toggled(enabled) => { root.gamemode-toggled(enabled); }
+                    mangohud-toggled(enabled) => { root.mangohud-toggled(enabled); }
                     save-settings => { root.save-settings(); }
                     detect-paths => { root.detect-paths(); }
                     reset-paths => { root.reset-paths(); }

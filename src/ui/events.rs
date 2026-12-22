@@ -89,6 +89,18 @@ impl AppUi {
             }
         });
         let app = weak.clone();
+        self.ui.on_gamemode_toggled(move |enabled| {
+            if let Some(app) = app.upgrade() {
+                app.set_gamemode(enabled);
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_mangohud_toggled(move |enabled| {
+            if let Some(app) = app.upgrade() {
+                app.set_mangohud(enabled);
+            }
+        });
+        let app = weak.clone();
         self.ui.on_save_settings(move || {
             if let Some(app) = app.upgrade() {
                 app.save_settings();
