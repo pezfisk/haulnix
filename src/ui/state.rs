@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use slint::{ModelRc, VecModel};
@@ -145,7 +146,18 @@ impl AppUi {
         self.refresh_mod_state_ui();
         self.apply_proton_rows(&detection, proton_index);
         self.apply_local_settings(&config, game, install.as_ref(), &mod_dir);
-        self.apply_mods(&config, game, install.as_ref(), &prefix);
+        let (game_mod_dir, game_version) =
+            self.apply_mods(&config, game, install.as_ref(), &prefix);
+        self.apply_diagnostics(DiagnosticsSnapshot {
+            config: &config,
+            detection: &detection,
+            install: install.as_ref(),
+            proton: proton.as_ref(),
+            prefix: &prefix,
+            mod_dir: &mod_dir,
+            game_mod_dir: &game_mod_dir,
+            game_version: game_version.as_deref(),
+        });
         self.apply_remote_info(game);
 
         self.detection.replace(detection);
@@ -304,6 +316,21 @@ impl AppUi {
             .set_mangohud_available(crate::launch::mangohud_available());
     }
 
+    /// Resolve the effective Proton prefix for the current game.
+    pub(super) fn current_prefix(&self) -> PathBuf {
+        let detection = self.detection.borrow();
+        let config = self.config();
+        let game = config.game;
+        let install = detected_install(&config, &detection, game);
+        effective_prefix(
+            &config,
+            &detection,
+            install.as_ref(),
+            game,
+            &self.shared.paths,
+        )
+    }
+
     /// Resolve the game mod folder from the same detection data the rest of
     /// the window uses. Used by the install/uninstall actions.
     pub(super) fn mods_location(&self) -> mods::Location {
@@ -326,21 +353,25 @@ impl AppUi {
         )
     }
 
-    /// Fill the Mods page from the installed manifest.
+    /// Fill the Mods page from the installed manifest. Returns the effective
+    /// game mod directory and the game version for the diagnostics summary.
     fn apply_mods(
         &self,
         config: &Config,
         game: Game,
         install: Option<&detect::GameInstall>,
         prefix: &Path,
-    ) {
+    ) -> (PathBuf, Option<String>) {
         let location = mods::resolve(
             config,
             game,
             prefix,
             install.map(|install| install.path.as_path()),
         );
-        let rows: Vec<ModInfo> = mods::list(&location.mod_dir, location.game_version.as_deref())
+        let available = location.available();
+        let mod_dir = location.mod_dir;
+        let game_version = location.game_version;
+        let rows: Vec<ModInfo> = mods::list(&mod_dir, game_version.as_deref())
             .into_iter()
             .map(|row| {
                 let (tone, detail) = mod_row(&row);
@@ -365,16 +396,203 @@ impl AppUi {
             .collect();
         self.ui
             .set_mods(ModelRc::from(Rc::new(VecModel::from(rows))));
-        self.ui
-            .set_mod_dir(location.mod_dir.to_string_lossy().to_string().into());
-        self.ui
-            .set_effective_game_mod_dir(location.mod_dir.to_string_lossy().to_string().into());
-        if !location.available() {
+        let shown_dir = mod_dir.to_string_lossy().to_string();
+        self.ui.set_mod_dir(shown_dir.clone().into());
+        self.ui.set_effective_game_mod_dir(shown_dir.into());
+        if !available {
             self.ui.set_mod_notice(PREFIX_MISSING_NOTICE.into());
         } else if self.ui.get_mod_notice().as_str() == PREFIX_MISSING_NOTICE {
             // The prefix appeared after the warning was shown.
             self.ui.set_mod_notice("".into());
         }
+        (mod_dir, game_version)
+    }
+
+    /// Rebuild the diagnostics summary after a live state change such as Steam
+    /// starting or stopping.
+    pub(super) fn refresh_diagnostics(&self) {
+        let config = self.config();
+        let detection = self.detection.borrow();
+        let game = config.game;
+        let install = detected_install(&config, &detection, game);
+        let (_, proton) = configured_proton(&config, &detection);
+        let prefix = effective_prefix(
+            &config,
+            &detection,
+            install.as_ref(),
+            game,
+            &self.shared.paths,
+        );
+        let location = mods::resolve(
+            &config,
+            game,
+            &prefix,
+            install.as_ref().map(|install| install.path.as_path()),
+        );
+        let mod_dir = config.mod_dir(&self.shared.paths);
+        self.apply_diagnostics(DiagnosticsSnapshot {
+            config: &config,
+            detection: &detection,
+            install: install.as_ref(),
+            proton: proton.as_ref(),
+            prefix: &prefix,
+            mod_dir: &mod_dir,
+            game_mod_dir: &location.mod_dir,
+            game_version: location.game_version.as_deref(),
+        });
+    }
+
+    /// Build the plain-text summary copied by the Settings troubleshooting
+    /// panel. It contains local paths and settings only, never account data.
+    fn apply_diagnostics(&self, snapshot: DiagnosticsSnapshot<'_>) {
+        let DiagnosticsSnapshot {
+            config,
+            detection,
+            install,
+            proton,
+            prefix,
+            mod_dir,
+            game_mod_dir,
+            game_version,
+        } = snapshot;
+        let mut text = String::new();
+        let _ = writeln!(text, "Haulnix {} (unofficial)", env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(
+            text,
+            "System: {} {}",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        let _ = writeln!(
+            text,
+            "Sandbox: {}",
+            if crate::host::is_flatpak() {
+                "Flatpak"
+            } else {
+                "native"
+            }
+        );
+        let _ = writeln!(
+            text,
+            "Data directory: {}",
+            self.shared.paths.data_dir.display()
+        );
+        let _ = writeln!(
+            text,
+            "Configuration: {}",
+            self.shared.paths.config_file.display()
+        );
+        let _ = writeln!(text, "Log: {}", self.shared.paths.log_file.display());
+        let _ = writeln!(text, "Game: {}", config.game.display_name());
+        let _ = writeln!(
+            text,
+            "Game directory: {}",
+            install
+                .map(|install| install.path.display().to_string())
+                .unwrap_or_else(|| "not found".to_string())
+        );
+        let _ = writeln!(
+            text,
+            "Windows game build: {}",
+            if install.is_some_and(|install| install.windows_ready) {
+                "yes"
+            } else {
+                "no"
+            }
+        );
+        let _ = writeln!(
+            text,
+            "Game version: {}",
+            game_version.unwrap_or("not detected")
+        );
+        let steam = selected_steam_root(detection, install).map(|root| {
+            format!(
+                "{} ({}, {})",
+                root.display(),
+                if detect::Steam::is_flatpak_root(&root) {
+                    "Flatpak"
+                } else {
+                    "native"
+                },
+                if self.ui.get_steam_running() {
+                    "running"
+                } else {
+                    "not running"
+                }
+            )
+        });
+        let _ = writeln!(
+            text,
+            "Steam: {}",
+            steam.unwrap_or_else(|| "not found".to_string())
+        );
+        let _ = writeln!(
+            text,
+            "Proton: {}",
+            proton
+                .map(|proton| format!("{} ({})", proton.name, proton.version))
+                .unwrap_or_else(|| "not detected".to_string())
+        );
+        let _ = writeln!(text, "Proton prefix: {}", prefix.display());
+        let _ = writeln!(text, "Rendering: {}", config.rendering.label());
+        let _ = writeln!(
+            text,
+            "Steam overlay: {}",
+            if config.enable_overlay {
+                "enabled"
+            } else {
+                "disabled"
+            }
+        );
+        let _ = writeln!(
+            text,
+            "Extra arguments: {}",
+            if config.extra_args.trim().is_empty() {
+                "none"
+            } else {
+                config.extra_args.trim()
+            }
+        );
+        let _ = writeln!(
+            text,
+            "GameMode: {} (gamemoderun {})",
+            if config.gamemode {
+                "enabled"
+            } else {
+                "disabled"
+            },
+            if self.ui.get_gamemode_available() {
+                "installed"
+            } else {
+                "missing"
+            }
+        );
+        let _ = writeln!(
+            text,
+            "MangoHud: {} (mangohud {})",
+            if config.mangohud {
+                "enabled"
+            } else {
+                "disabled"
+            },
+            if self.ui.get_mangohud_available() {
+                "installed"
+            } else {
+                "missing"
+            }
+        );
+        let _ = writeln!(
+            text,
+            "Companion app: {}",
+            config
+                .companion_app
+                .as_ref()
+                .map(|path| format!("{} (wait {}s)", path.display(), config.companion_wait))
+                .unwrap_or_else(|| "none".to_string())
+        );
+        let _ = writeln!(text, "TruckersMP client directory: {}", mod_dir.display());
+        let _ = writeln!(text, "Game mod directory: {}", game_mod_dir.display());
+        self.ui.set_diagnostics_text(text.into());
     }
 
     /// Show the cached remote client version (the fetch itself is async).
@@ -570,6 +788,18 @@ impl AppUi {
         self.ui.set_mod_up_to_date(state == ModState::UpToDate);
         self.ui.set_mod_checking(state == ModState::Checking);
     }
+}
+
+/// Inputs for the copyable diagnostics summary in Settings.
+struct DiagnosticsSnapshot<'a> {
+    config: &'a Config,
+    detection: &'a detect::Detection,
+    install: Option<&'a detect::GameInstall>,
+    proton: Option<&'a detect::Proton>,
+    prefix: &'a Path,
+    mod_dir: &'a Path,
+    game_mod_dir: &'a Path,
+    game_version: Option<&'a str>,
 }
 
 /// Tone and one-line status for an installed mod row.

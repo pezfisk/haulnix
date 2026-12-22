@@ -48,6 +48,7 @@ export component SettingsPage inherits ScrollView {
     in property <string> effective-game-mod-dir: "";
     in property <string> data-dir: "";
     in property <string> log-path: "";
+    in property <string> diagnostics-text: "";
 
     callback proton-selected(int);
     callback rendering-selected(int);
@@ -56,9 +57,17 @@ export component SettingsPage inherits ScrollView {
     callback mangohud-toggled(bool);
     callback save-settings();
     callback browse-companion();
+    callback open-game-log();
+    callback open-truckersmp-logs();
+    callback open-profiles();
+    callback open-launcher-log();
+    callback open-injector-log();
     callback detect-paths();
     callback reset-paths();
     callback open-url(string);
+
+    property <bool> diagnostics-copied: false;
+    changed diagnostics-text => { root.diagnostics-copied = false; }
 
     VerticalLayout {
         width: root.width;
@@ -383,6 +392,66 @@ export component SettingsPage inherits ScrollView {
                     color: Theme.faint;
                     font-size: 10px;
                     wrap: word-wrap;
+                }
+            }
+        }
+
+        Panel {
+            width: root.width - 60px;
+            VerticalLayout {
+                cross-axis-alignment: stretch;
+                padding: 16px;
+                spacing: 10px;
+
+                SectionHeader {
+                    title: "Troubleshooting";
+                    description: "Open game, TruckersMP and launcher logs, profiles, or copy a short diagnostic summary for bug reports.";
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    GhostButton {
+                        label: "Open game log";
+                        clicked => { root.open-game-log(); }
+                    }
+                    GhostButton {
+                        label: "Open TruckersMP logs";
+                        clicked => { root.open-truckersmp-logs(); }
+                    }
+                    GhostButton {
+                        label: "Open profiles";
+                        clicked => { root.open-profiles(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    GhostButton {
+                        label: "Open launcher log";
+                        clicked => { root.open-launcher-log(); }
+                    }
+                    GhostButton {
+                        label: "Open injector log";
+                        clicked => { root.open-injector-log(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    GhostButton {
+                        label: root.diagnostics-copied ? "Copied" : "Copy diagnostics";
+                        clicked => {
+                            diagnostics-source.select-all();
+                            diagnostics-source.copy();
+                            root.diagnostics-copied = true;
+                        }
+                    }
+                }
+                Text {
+                    text: "Diagnostics include local paths and launcher settings, and never contain account credentials. Review them before pasting.";
+                    color: Theme.faint;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                }
+                diagnostics-source := TextInput {
+                    visible: false;
+                    text: root.diagnostics-text;
+                    read-only: true;
                 }
             }
         }

@@ -471,6 +471,83 @@ impl AppUi {
         });
     }
 
+    fn open_troubleshooting_path(
+        &self,
+        label: &str,
+        candidates: impl IntoIterator<Item = PathBuf>,
+    ) {
+        let mut first = None;
+        for path in candidates {
+            if path.exists() {
+                self.log(format!("Opening {label}: {}", path.display()));
+                self.open_target(path.into_os_string(), label.to_string());
+                return;
+            }
+            if first.is_none() {
+                first = Some(path);
+            }
+        }
+        if let Some(path) = first {
+            self.log(format!("No {label} found yet: {}", path.display()));
+        }
+    }
+
+    fn with_document_fallbacks(documents: &Path, mut candidates: Vec<PathBuf>) -> Vec<PathBuf> {
+        candidates.push(documents.to_path_buf());
+        if let Some(parent) = documents.parent() {
+            candidates.push(parent.to_path_buf());
+        }
+        candidates
+    }
+
+    pub(super) fn open_game_log(&self) {
+        let prefix = self.current_prefix();
+        let game = self.config().game;
+        let documents = mods::dirs::game_documents_dir(&prefix, game);
+        let candidates =
+            Self::with_document_fallbacks(&documents, vec![documents.join("game.log.txt")]);
+        self.open_troubleshooting_path("game log", candidates);
+    }
+
+    pub(super) fn open_truckersmp_logs(&self) {
+        let prefix = self.current_prefix();
+        let game = self.config().game;
+        let documents = mods::dirs::game_documents_dir(&prefix, game);
+        let base = documents.with_file_name(format!("{}MP", game.short_name()));
+        let candidates = Self::with_document_fallbacks(
+            &documents,
+            vec![base.join("logs"), base.join("Logs"), base],
+        );
+        self.open_troubleshooting_path("TruckersMP logs", candidates);
+    }
+
+    pub(super) fn open_profiles(&self) {
+        let prefix = self.current_prefix();
+        let game = self.config().game;
+        let documents = mods::dirs::game_documents_dir(&prefix, game);
+        let candidates =
+            Self::with_document_fallbacks(&documents, vec![documents.join("profiles")]);
+        self.open_troubleshooting_path("profiles folder", candidates);
+    }
+
+    pub(super) fn open_launcher_log(&self) {
+        let log = &self.shared.paths.log_file;
+        let mut candidates = vec![log.clone()];
+        if let Some(parent) = log.parent() {
+            candidates.push(parent.to_path_buf());
+        }
+        candidates.push(self.shared.paths.data_dir.clone());
+        self.open_troubleshooting_path("launcher log", candidates);
+    }
+
+    pub(super) fn open_injector_log(&self) {
+        let prefix = self.current_prefix();
+        let user_dir = mods::dirs::prefix_user_dir(&prefix);
+        let temp = user_dir.join("Temp");
+        let candidates = vec![temp.join("haulnix-injector.log"), temp, user_dir];
+        self.open_troubleshooting_path("injector log", candidates);
+    }
+
     pub(super) fn detect_paths(&self) {
         if self.shared.busy.load(Ordering::SeqCst) || self.shared.running.load(Ordering::SeqCst) {
             return;

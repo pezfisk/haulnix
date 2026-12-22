@@ -58,6 +58,16 @@ impl Location {
     }
 }
 
+/// The Windows user folder (`.../drive_c/users/<user>`) inside a Proton prefix.
+pub fn prefix_user_dir(prefix: &Path) -> PathBuf {
+    windows_user_root(&launch::prefix_parent(prefix).join("pfx"))
+}
+
+/// The game's `Documents/<game>` folder inside a Proton prefix.
+pub fn game_documents_dir(prefix: &Path, game: Game) -> PathBuf {
+    windows_user_dir(&launch::prefix_parent(prefix).join("pfx"), game)
+}
+
 /// Resolve the game mod directory for `game`.
 ///
 /// `prefix` is the directory that contains `pfx` (the launcher's
@@ -135,20 +145,25 @@ fn choose(
     (prefix_user.to_path_buf(), ModDirSource::Prefix)
 }
 
-/// Find the Windows user whose `Documents` folder the game uses.
+fn windows_user_dir(pfx: &Path, game: Game) -> PathBuf {
+    windows_user_root(pfx)
+        .join("Documents")
+        .join(game.steam_dir_name())
+}
+
+/// Find the Windows user folder Proton uses.
 ///
 /// Proton normally uses `steamuser`, but a copied prefix can carry another
 /// name. `Public` and `defaultuser0` are deliberately skipped.
-fn windows_user_dir(pfx: &Path, game: Game) -> PathBuf {
+fn windows_user_root(pfx: &Path) -> PathBuf {
     let users = pfx.join("drive_c").join("users");
     let preferred = users.join("steamuser");
-    let fallback = preferred.join("Documents").join(game.steam_dir_name());
     if preferred.is_dir() {
-        return fallback;
+        return preferred;
     }
 
     let Ok(entries) = fs::read_dir(&users) else {
-        return fallback;
+        return preferred;
     };
     let mut candidates: Vec<PathBuf> = entries
         .flatten()
@@ -164,11 +179,7 @@ fn windows_user_dir(pfx: &Path, game: Game) -> PathBuf {
         .filter(|path| path.join("Documents").is_dir())
         .collect();
     candidates.sort();
-    candidates
-        .into_iter()
-        .next()
-        .map(|user| user.join("Documents").join(game.steam_dir_name()))
-        .unwrap_or(fallback)
+    candidates.into_iter().next().unwrap_or(preferred)
 }
 
 /// Read the game version from the `game.log.txt` the game writes next to its
@@ -344,6 +355,29 @@ mod tests {
         assert_eq!(
             windows_user_dir(&pfx_without_preferred, Game::Ats),
             other.join("American Truck Simulator")
+        );
+    }
+
+    #[test]
+    fn resolves_prefix_user_and_document_folders() {
+        let temp = TempDir::new("prefix-docs");
+        let prefix = temp.path().join("compatdata").join("227300");
+        let user = prefix
+            .join("pfx")
+            .join("drive_c")
+            .join("users")
+            .join("steamuser");
+        fs::create_dir_all(user.join("Documents")).unwrap();
+
+        assert_eq!(super::prefix_user_dir(&prefix), user);
+        assert_eq!(
+            super::prefix_user_dir(&prefix.join("pfx")),
+            user,
+            "a path pointing at pfx is normalized"
+        );
+        assert_eq!(
+            super::game_documents_dir(&prefix, Game::Ets2),
+            user.join("Documents").join("Euro Truck Simulator 2")
         );
     }
 

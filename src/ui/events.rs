@@ -113,6 +113,36 @@ impl AppUi {
             }
         });
         let app = weak.clone();
+        self.ui.on_open_game_log(move || {
+            if let Some(app) = app.upgrade() {
+                app.open_game_log();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_open_truckersmp_logs(move || {
+            if let Some(app) = app.upgrade() {
+                app.open_truckersmp_logs();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_open_profiles(move || {
+            if let Some(app) = app.upgrade() {
+                app.open_profiles();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_open_launcher_log(move || {
+            if let Some(app) = app.upgrade() {
+                app.open_launcher_log();
+            }
+        });
+        let app = weak.clone();
+        self.ui.on_open_injector_log(move || {
+            if let Some(app) = app.upgrade() {
+                app.open_injector_log();
+            }
+        });
+        let app = weak.clone();
         self.ui.on_detect_paths(move || {
             if let Some(app) = app.upgrade() {
                 app.detect_paths();
@@ -223,6 +253,7 @@ impl AppUi {
             if running != self.ui.get_steam_running() {
                 self.ui.set_steam_running(running);
                 self.refresh_status();
+                self.refresh_diagnostics();
             }
         }
     }

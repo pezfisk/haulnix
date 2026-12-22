@@ -80,6 +80,7 @@ export component AppWindow inherits Window {
     in property <string> effective-game-mod-dir: "";
     in property <string> data-dir: "";
     in property <string> log-path: "";
+    in property <string> diagnostics-text: "";
 
     // Game mods page.
     in property <[ModInfo]> mods: [];
@@ -110,6 +111,11 @@ export component AppWindow inherits Window {
     callback mangohud-toggled(bool);
     callback save-settings();
     callback browse-companion();
+    callback open-game-log();
+    callback open-truckersmp-logs();
+    callback open-profiles();
+    callback open-launcher-log();
+    callback open-injector-log();
     callback detect-paths();
     callback reset-paths();
     callback clear-log();
@@ -335,6 +341,7 @@ export component AppWindow inherits Window {
                     effective-game-mod-dir: root.effective-game-mod-dir;
                     data-dir: root.data-dir;
                     log-path: root.log-path;
+                    diagnostics-text: root.diagnostics-text;
 
                     proton-selected(index) => { root.proton-selected(index); }
                     rendering-selected(index) => { root.rendering-selected(index); }
@@ -343,6 +350,11 @@ export component AppWindow inherits Window {
                     mangohud-toggled(enabled) => { root.mangohud-toggled(enabled); }
                     save-settings => { root.save-settings(); }
                     browse-companion => { root.browse-companion(); }
+                    open-game-log => { root.open-game-log(); }
+                    open-truckersmp-logs => { root.open-truckersmp-logs(); }
+                    open-profiles => { root.open-profiles(); }
+                    open-launcher-log => { root.open-launcher-log(); }
+                    open-injector-log => { root.open-injector-log(); }
                     detect-paths => { root.detect-paths(); }
                     reset-paths => { root.reset-paths(); }
                     open-url(url) => { root.open-url(url); }

@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   AppImage or wrapper script before the game and waits for a configurable
   delay, so VTC tools such as Trucky or TrucksBook are ready when the game
   starts.
+- Troubleshooting shortcuts in Settings for the game log, TruckersMP logs,
+  profiles, launcher log and injector log, plus a copyable local diagnostics
+  summary for bug reports.
 - When Steam is missing, the setup guide detects the distribution and shows
   tailored install instructions with a copyable terminal command, opens the
   default package manager through Flathub's `flatpak+https://...flatpakref`
