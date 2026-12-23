@@ -143,6 +143,14 @@ cp assets/fonts/OFL-Inter.txt assets/fonts/OFL-JetBrainsMono.txt \
 echo "Running linuxdeploy…"
 export LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
 export ARCH=x86_64
+# Embed AppImage update information so tools like Gear Lever and
+# AppImageUpdate detect the release feed and can update the AppImage.
+# Override APPIMAGE_UPDATE_INFO to point at a fork or mirror.
+APPIMAGE_UPDATE_INFO="${APPIMAGE_UPDATE_INFO:-gh-releases-zsync|pezfisk|haulnix|latest|${APP_NAME}-x86_64.AppImage.zsync}"
+export LDAI_UPDATE_INFORMATION="$APPIMAGE_UPDATE_INFO"
+# Keep the output filename stable across versions so the update info above and
+# the generated .zsync file stay valid.
+export LDAI_OUTPUT="${APP_NAME}-x86_64.AppImage"
 
 # Slint's winit backend loads these at runtime; linuxdeploy does not see them
 # as NEEDED entries. Bundle them when the host has ldconfig.
@@ -185,16 +193,23 @@ cd "$BUILD"
     "${LIB_ARGS[@]}" \
     --output appimage
 
-OUTPUT="$(find "$BUILD" -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
-if [ -z "$OUTPUT" ]; then
+OUTPUT="$BUILD/${APP_NAME}-x86_64.AppImage"
+if [ ! -f "$OUTPUT" ]; then
     echo "error: linuxdeploy did not produce an AppImage" >&2
+    exit 1
+fi
+ZSYNC="$OUTPUT.zsync"
+if [ ! -f "$ZSYNC" ]; then
+    echo "error: linuxdeploy did not produce a zsync file for updates" >&2
     exit 1
 fi
 cd "$ROOT"
 
 mv "$OUTPUT" "$DIST/${APP_NAME}-x86_64.AppImage"
+mv "$ZSYNC" "$DIST/${APP_NAME}-x86_64.AppImage.zsync"
 echo
 echo "Created $DIST/${APP_NAME}-x86_64.AppImage"
+echo "Created $DIST/${APP_NAME}-x86_64.AppImage.zsync (upload it next to the AppImage)"
 echo
 echo "Requirements on the target machine: Steam, a Proton installation,"
 echo "python3 (Proton's launcher script uses it) and xdg-utils (xdg-open)."

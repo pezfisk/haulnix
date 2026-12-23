@@ -13,7 +13,7 @@
 #   ./scripts/build-appimage-podman.sh                # build
 #   ./scripts/build-appimage-podman.sh --rebuild-image # refresh the builder image
 #
-# Output: dist/Haulnix-x86_64.AppImage
+# Output: dist/Haulnix-x86_64.AppImage and dist/Haulnix-x86_64.AppImage.zsync
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -107,7 +107,11 @@ if [ ! -f "$OUTPUT" ]; then
     echo "error: expected $OUTPUT was not produced" >&2
     exit 1
 fi
+if [ ! -f "$OUTPUT.zsync" ]; then
+    echo "error: expected $OUTPUT.zsync was not produced" >&2
+    exit 1
+fi
 
 echo
 echo "Created $OUTPUT"
-ls -lh "$OUTPUT"
+ls -lh "$OUTPUT" "$OUTPUT.zsync"
