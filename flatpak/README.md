@@ -18,4 +18,5 @@ the `org.freedesktop.Sdk.Extension.rust-stable` and
 `org.freedesktop.Sdk.Extension.mingw-w64` extensions. The Flatpak runs Steam,
 Proton, `wineserver`, `flatpak` and `xdg-open` on the host through
 `flatpak-spawn`, so its permissions must include `org.freedesktop.Flatpak` and
-read/write access to the Steam directories; see the README for the full list.
+read/write access to the Steam directories; see [../docs/FLATPAK.md](../docs/FLATPAK.md)
+for the full list and runtime details.
