@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- Raised the per-file download limit from 256 MiB to 1 GiB. TruckersMP now
+  publishes a client file larger than the old limit, which made every new
+  client installation stop partway.
 
 ## [0.3.0] - 2026-12-22
 
