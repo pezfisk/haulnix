@@ -25,10 +25,11 @@ const USER_AGENT: &str = concat!("haulnix/", env!("CARGO_PKG_VERSION"));
 /// broken rather than buffered without bound.
 pub(super) const MAX_TEXT_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
 
-/// Maximum size of a single downloaded client file (256 MiB). The largest
-/// published TruckersMP file is well below this, and the limit keeps a
-/// misbehaving server from filling the disk with one response.
-pub(super) const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
+/// Maximum size of a single downloaded client file (1 GiB). The largest
+/// published TruckersMP file is around 280 MiB, so this leaves room for growth
+/// while still keeping a misbehaving server from filling the disk with one
+/// response.
+pub(super) const MAX_DOWNLOAD_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// Maximum number of bytes downloaded during one sync (2 GiB). A full client
 /// is around 740 MiB, so this leaves room for a complete refresh while still
